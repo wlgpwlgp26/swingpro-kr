@@ -84,7 +84,7 @@
     const el = document.createElement("div");
     el.className = "guide-accordion" + (idx === 0 ? " open" : "");
     el.innerHTML = `
-      <div class="guide-acc-head"><span>${g.title}</span><span style="color:#60A5FA;">▾</span></div>
+      <div class="guide-acc-head"><span>${g.title}</span><span style="color:#2563EB;">▾</span></div>
       <div class="guide-acc-body modal-body" style="padding-top:10px;">${g.html}</div>
     `;
     el.querySelector(".guide-acc-head").addEventListener("click", () => el.classList.toggle("open"));
@@ -388,7 +388,7 @@
             <div class="sc-left">
               <span class="grade-pill grade-${r.grade}">${r.grade}</span>
               <div>
-                <div class="sc-name">${m.name} <span style="font-size:12px; color:#93C5FD;">${r.totalScore}점</span></div>
+                <div class="sc-name">${m.name} <span style="font-size:12px; color:#2563EB;">${r.totalScore}점</span></div>
                 <div class="sc-code">${m.code} · ${m.market} · 거래대금 ${Math.round(r.tradingValueEok).toLocaleString()}억</div>
               </div>
             </div>
@@ -472,7 +472,7 @@
       <div class="score-bar-row">
         <span>${lbl}</span>
         <div class="sb-track"><div class="sb-fill" style="width:${(val / max) * 100}%; background:${clr};"></div></div>
-        <span style="text-align:right; color:#CBD5E1;">${val}/${max}</span>
+        <span style="text-align:right; color:#475569; font-weight:700;">${val}/${max}</span>
       </div>
     `).join("");
 
@@ -508,7 +508,7 @@
 
     // 미너비니 체크리스트
     document.getElementById("dMinerviniGrid").innerHTML = a.minerviniDetails.map(([txt, ok]) =>
-      `<div style="color:${ok ? "#86EFAC" : "#64748B"};">${ok ? "✅" : "⬜"} ${txt}</div>`
+      `<div style="color:${ok ? "#047857" : "#94A3B8"}; font-weight:${ok ? "600" : "400"};">${ok ? "✅" : "⬜"} ${txt}</div>`
     ).join("");
 
     chart.setAnalysis(a);
