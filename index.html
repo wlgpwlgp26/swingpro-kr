@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>집사러가자</title>
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=6" />
 </head>
 <body>
   <!-- 상단 문구 제거: 깔끔한 초슬림 새로고침 바 -->
@@ -16,30 +16,28 @@
   <!-- TAB 1: 시장·스캔 -->
   <section id="page-home" class="page active">
     <div class="card">
-      <div class="card-title">🚦 코스피 · 코스닥 · 선물 신호등</div>
+      <div class="card-title">
+        <span>🚦 코스피 · 코스닥 · 코스피200 선물</span>
+        <span style="font-size:11px; color:#64748B; font-weight:600;">터치 시 거래원·수급</span>
+      </div>
       <div class="idx-grid">
-        <div class="idx-box" id="cardKospi">
-          <div class="idx-top"><span class="idx-name"><span class="dot YELLOW"></span>KOSPI</span></div>
-          <div class="idx-val">불러오는 중...</div>
-          <div class="idx-meta">20일/200일선 분석 중</div>
+        <div class="idx-box" id="cardKospi" data-sym="KOSPI" data-label="코스피 (KOSPI)">
+          <div class="idx-top"><span class="idx-name"><span class="dot YELLOW"></span>코스피</span></div>
+          <div class="idx-val">...</div>
+          <div class="idx-meta">불러오는 중</div>
         </div>
-        <div class="idx-box" id="cardKosdaq">
-          <div class="idx-top"><span class="idx-name"><span class="dot YELLOW"></span>KOSDAQ</span></div>
-          <div class="idx-val">불러오는 중...</div>
-          <div class="idx-meta">20일/200일선 분석 중</div>
+        <div class="idx-box" id="cardKosdaq" data-sym="KOSDAQ" data-label="코스닥 (KOSDAQ)">
+          <div class="idx-top"><span class="idx-name"><span class="dot YELLOW"></span>코스닥</span></div>
+          <div class="idx-val">...</div>
+          <div class="idx-meta">불러오는 중</div>
         </div>
-        <div class="idx-box" id="cardFut">
-          <div class="idx-top"><span class="idx-name"><span class="dot YELLOW"></span>코스피200 선물</span></div>
-          <div class="idx-val">불러오는 중...</div>
-          <div class="idx-meta">선물 추세·베이시스 분석 중</div>
-        </div>
-        <div class="idx-box" id="cardKq150">
-          <div class="idx-top"><span class="idx-name"><span class="dot YELLOW"></span>코스닥150 (ETF)</span></div>
-          <div class="idx-val">불러오는 중...</div>
-          <div class="idx-meta">코스닥 대형주 추세 분석 중</div>
+        <div class="idx-box" id="cardFut" data-sym="FUT" data-label="코스피200 선물">
+          <div class="idx-top"><span class="idx-name"><span class="dot YELLOW"></span>200선물</span></div>
+          <div class="idx-val">...</div>
+          <div class="idx-meta">불러오는 중</div>
         </div>
       </div>
-      <div id="marketAdvice" class="idx-meta" style="margin-top:8px;"></div>
+      <div id="marketAdvice" class="idx-meta" style="margin-top:8px; white-space:normal;"></div>
     </div>
 
     <div class="card">
@@ -333,9 +331,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=5"></script>
-  <script src="engine.js?v=5"></script>
-  <script src="chart.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="guides.js?v=6"></script>
+  <script src="engine.js?v=6"></script>
+  <script src="chart.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

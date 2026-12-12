@@ -1003,12 +1003,34 @@
     }
   }
 
+  async function fetchIndexInvestors(symbol) {
+    try {
+      const [integRaw, trendRaw] = await Promise.all([
+        nativeHttpGet(`https://m.stock.naver.com/api/index/${symbol}/integration`).catch(() => "{}"),
+        nativeHttpGet(`https://m.stock.naver.com/api/index/${symbol}/trend?pageSize=5&page=1`).catch(() => "[]")
+      ]);
+      const integ = JSON.parse(integRaw || "{}");
+      const deal = integ.dealTrendInfo || null;
+      const prog = integ.programTrendInfo || null;
+      let history = [];
+      try {
+        const tr = JSON.parse(trendRaw || "[]");
+        if (Array.isArray(tr)) history = tr.slice(0, 5);
+        else if (tr && Array.isArray(tr.datas)) history = tr.datas.slice(0, 5);
+      } catch (_) {}
+      return { deal, prog, history };
+    } catch (_) {
+      return null;
+    }
+  }
+
   window.SwingEngine = {
     fetchStockUniverse,
     searchSingleStock,
     fetchOhlcv,
     fetchTimeframeChart,
     fetchFuturesRealtime,
+    fetchIndexInvestors,
     fetchAskingPrice,
     computeIndicators,
     fetchSupplyDemand,

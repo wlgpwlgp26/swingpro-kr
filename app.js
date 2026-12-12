@@ -96,58 +96,137 @@
   });
 
   // ------------------------------------------------------------------
-  // 지수 · 선물 신호등 새로고침 (KOSPI, KOSDAQ, 코스피200 선물, 코스닥150)
+  // 지수 · 선물 신호등 (1줄 3열: KOSPI, KOSDAQ, 코스피200 선물) + 클릭 시 거래원/수급 팝업
   // ------------------------------------------------------------------
   async function refreshMarketSignals() {
-    const renderCard = (elId, sig, extraMeta = "") => {
+    const renderCard = (elId, shortName, sig, extraMeta = "") => {
       const el = document.getElementById(elId);
       if (!el) return;
       const cls = sig.changePct >= 0 ? "up" : "down";
       const sign = sig.changePct >= 0 ? "+" : "";
       el.innerHTML = `
         <div class="idx-top">
-          <span class="idx-name"><span class="dot ${sig.signal}"></span>${sig.name}</span>
-          <span class="idx-chg ${cls}">${sign}${sig.changePct.toFixed(2)}%</span>
+          <span class="idx-name"><span class="dot ${sig.signal}"></span>${shortName}</span>
         </div>
         <div class="idx-val">${sig.close ? sig.close.toLocaleString(undefined, { maximumFractionDigits: 2 }) : "-"}</div>
+        <div class="idx-chg ${cls}">${sign}${sig.changePct.toFixed(2)}%</div>
         <span class="idx-badge ${sig.signal}">${sig.statusLabel}</span>
-        <div class="idx-meta">${extraMeta || `${sig.aboveMa20 ? "20일선↑" : "20일선↓"} · ${sig.aboveMa200 ? "200일선↑" : "200일선↓"} · 비중 ${sig.recommendedWeight}`}</div>
+        <div class="idx-meta">${extraMeta || "터치해 수급 보기 ▸"}</div>
       `;
     };
 
     try {
-      const [rowsKp, rowsKq, rowsFut, rowsKq150, futRt] = await Promise.all([
+      const [rowsKp, rowsKq, rowsFut, futRt] = await Promise.all([
         window.SwingEngine.fetchOhlcv("KOSPI", 460),
         window.SwingEngine.fetchOhlcv("KOSDAQ", 460),
         window.SwingEngine.fetchOhlcv("FUT", 460),
-        window.SwingEngine.fetchOhlcv("229200", 460),
         window.SwingEngine.fetchFuturesRealtime()
       ]);
       const sigKp = window.SwingEngine.analyzeMarketIndex("KOSPI", rowsKp);
       const sigKq = window.SwingEngine.analyzeMarketIndex("KOSDAQ", rowsKq);
       const sigFut = window.SwingEngine.analyzeMarketIndex("코스피200 선물", rowsFut);
-      const sigKq150 = window.SwingEngine.analyzeMarketIndex("코스닥150 (ETF)", rowsKq150);
 
       if (futRt && futRt.futClose) {
         sigFut.close = futRt.futClose;
         if (futRt.futChangePct != null) sigFut.changePct = futRt.futChangePct;
       }
       const basisTxt = futRt && futRt.basis != null
-        ? `베이시스 ${futRt.basis >= 0 ? "+" : ""}${futRt.basis.toFixed(2)} · ${sigFut.aboveMa20 ? "20일선↑" : "20일선↓"}`
-        : "";
+        ? `베이시스 ${futRt.basis >= 0 ? "+" : ""}${futRt.basis.toFixed(2)}`
+        : "터치해 수급 보기 ▸";
 
-      renderCard("cardKospi", sigKp);
-      renderCard("cardKosdaq", sigKq);
-      renderCard("cardFut", sigFut, basisTxt);
-      renderCard("cardKq150", sigKq150);
+      renderCard("cardKospi", "코스피", sigKp);
+      renderCard("cardKosdaq", "코스닥", sigKq);
+      renderCard("cardFut", "200선물", sigFut, basisTxt);
 
       const hdrDt = document.getElementById("hdrDateText");
       if (hdrDt && sigKp.dateStr) hdrDt.textContent = `기준일 ${sigKp.dateStr}`;
-      document.getElementById("marketAdvice").textContent = `💡 ${sigKp.advice} (선물·현물 동시 확인)`;
+      document.getElementById("marketAdvice").textContent = `💡 ${sigKp.advice} (각 카드를 터치하면 외인·기관·개인 수급을 볼 수 있습니다)`;
     } catch (e) {
       document.getElementById("marketAdvice").textContent = "지수·선물 조회 실패: 네트워크 연결을 확인하세요.";
     }
   }
+
+  async function openIndexInvestorModal(symbol, label) {
+    const modal = document.getElementById("guideModal");
+    document.getElementById("modalTitle").textContent = `🏦 ${label} 투자자·거래원 수급`;
+    document.getElementById("modalBody").innerHTML = `<div style="text-align:center; padding:24px; color:#64748B;">실시간 수급 데이터를 불러오는 중...</div>`;
+    modal.classList.add("open");
+
+    const data = await window.SwingEngine.fetchIndexInvestors(symbol);
+    if (!data || !data.deal) {
+      document.getElementById("modalBody").innerHTML = `<p>수급 데이터를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>`;
+      return;
+    }
+
+    const d = data.deal;
+    const unit = symbol === "FUT" ? "억원" : "억원";
+    const fmtVal = (v) => {
+      const s = String(v || "0").trim();
+      const num = parseFloat(s.replace(/,/g, "").replace(/\+/g, "")) || 0;
+      const cls = num > 0 ? "up" : num < 0 ? "down" : "";
+      return `<span class="${cls}">${s}${unit}</span>`;
+    };
+    const dateFmt = d.bizdate && d.bizdate.length === 8
+      ? `${d.bizdate.slice(0, 4)}-${d.bizdate.slice(4, 6)}-${d.bizdate.slice(6, 8)}` : "";
+
+    let progHtml = "";
+    if (data.prog) {
+      const p = data.prog;
+      const items = [];
+      if (p.arbitrageValue != null) items.push(`차익 ${fmtVal(p.arbitrageValue)}`);
+      if (p.nonArbitrageValue != null) items.push(`비차익 ${fmtVal(p.nonArbitrageValue)}`);
+      if (p.totalValue != null) items.push(`전체 ${fmtVal(p.totalValue)}`);
+      if (items.length) {
+        progHtml = `<div class="g-sec"><h4>⚙️ 프로그램 매매 동향</h4><p style="margin:4px 0; font-weight:700;">${items.join(" &nbsp;|&nbsp; ")}</p></div>`;
+      }
+    }
+
+    let histHtml = "";
+    if (data.history && data.history.length) {
+      const rowsHtml = data.history.map((h) => {
+        const dt = String(h.bizdate || h.date || "");
+        const dStr = dt.length === 8 ? `${dt.slice(4, 6)}/${dt.slice(6, 8)}` : dt;
+        return `<tr>
+          <td>${dStr}</td>
+          <td>${fmtVal(h.foreignValue || h.foreignerPureBuyQuant || 0)}</td>
+          <td>${fmtVal(h.institutionalValue || h.organPureBuyQuant || 0)}</td>
+          <td>${fmtVal(h.personalValue || h.individualPureBuyQuant || 0)}</td>
+        </tr>`;
+      }).join("");
+      histHtml = `
+        <div class="g-sec">
+          <h4>📅 최근 일자별 수급 추이</h4>
+          <table class="sup-tbl">
+            <thead><tr><th>일자</th><th>외국인</th><th>기관</th><th>개인</th></tr></thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>`;
+    }
+
+    const naverUrl = `https://m.stock.naver.com/domestic/index/${symbol}/total`;
+    document.getElementById("modalBody").innerHTML = `
+      <p class="g-meta">기준일: ${dateFmt} · 단위: 억원 (순매수 빨강 / 순매도 파랑)</p>
+      <div class="inv-grid3">
+        <div class="inv-card"><div class="lbl">외국인</div><div class="val">${fmtVal(d.foreignValue)}</div></div>
+        <div class="inv-card"><div class="lbl">기관</div><div class="val">${fmtVal(d.institutionalValue)}</div></div>
+        <div class="inv-card"><div class="lbl">개인</div><div class="val">${fmtVal(d.personalValue)}</div></div>
+      </div>
+      ${progHtml}
+      ${histHtml}
+      <button class="btn btn-primary btn-full" id="btnModalNaverIdx" style="margin-top:8px;">네이버 증권 ${label} 상세 보기 ↗</button>
+    `;
+    document.getElementById("btnModalNaverIdx").addEventListener("click", () => {
+      if (window.AndroidBridge && window.AndroidBridge.openExternalUrl) window.AndroidBridge.openExternalUrl(naverUrl);
+      else window.open(naverUrl, "_blank");
+    });
+  }
+
+  ["cardKospi", "cardKosdaq", "cardFut"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener("click", () => openIndexInvestorModal(el.dataset.sym, el.dataset.label));
+    }
+  });
 
   document.getElementById("btnRefreshIdx").addEventListener("click", refreshMarketSignals);
 
