@@ -96,11 +96,12 @@
   });
 
   // ------------------------------------------------------------------
-  // 지수 신호등 새로고침
+  // 지수 · 선물 신호등 새로고침 (KOSPI, KOSDAQ, 코스피200 선물, 코스닥150)
   // ------------------------------------------------------------------
   async function refreshMarketSignals() {
-    const renderCard = (elId, sig) => {
+    const renderCard = (elId, sig, extraMeta = "") => {
       const el = document.getElementById(elId);
+      if (!el) return;
       const cls = sig.changePct >= 0 ? "up" : "down";
       const sign = sig.changePct >= 0 ? "+" : "";
       el.innerHTML = `
@@ -110,22 +111,41 @@
         </div>
         <div class="idx-val">${sig.close ? sig.close.toLocaleString(undefined, { maximumFractionDigits: 2 }) : "-"}</div>
         <span class="idx-badge ${sig.signal}">${sig.statusLabel}</span>
-        <div class="idx-meta">${sig.aboveMa20 ? "20일선↑" : "20일선↓"} · ${sig.aboveMa200 ? "200일선↑" : "200일선↓"} · 비중 ${sig.recommendedWeight}</div>
+        <div class="idx-meta">${extraMeta || `${sig.aboveMa20 ? "20일선↑" : "20일선↓"} · ${sig.aboveMa200 ? "200일선↑" : "200일선↓"} · 비중 ${sig.recommendedWeight}`}</div>
       `;
     };
 
     try {
-      const [rowsKp, rowsKq] = await Promise.all([
+      const [rowsKp, rowsKq, rowsFut, rowsKq150, futRt] = await Promise.all([
         window.SwingEngine.fetchOhlcv("KOSPI", 460),
-        window.SwingEngine.fetchOhlcv("KOSDAQ", 460)
+        window.SwingEngine.fetchOhlcv("KOSDAQ", 460),
+        window.SwingEngine.fetchOhlcv("FUT", 460),
+        window.SwingEngine.fetchOhlcv("229200", 460),
+        window.SwingEngine.fetchFuturesRealtime()
       ]);
       const sigKp = window.SwingEngine.analyzeMarketIndex("KOSPI", rowsKp);
       const sigKq = window.SwingEngine.analyzeMarketIndex("KOSDAQ", rowsKq);
+      const sigFut = window.SwingEngine.analyzeMarketIndex("코스피200 선물", rowsFut);
+      const sigKq150 = window.SwingEngine.analyzeMarketIndex("코스닥150 (ETF)", rowsKq150);
+
+      if (futRt && futRt.futClose) {
+        sigFut.close = futRt.futClose;
+        if (futRt.futChangePct != null) sigFut.changePct = futRt.futChangePct;
+      }
+      const basisTxt = futRt && futRt.basis != null
+        ? `베이시스 ${futRt.basis >= 0 ? "+" : ""}${futRt.basis.toFixed(2)} · ${sigFut.aboveMa20 ? "20일선↑" : "20일선↓"}`
+        : "";
+
       renderCard("cardKospi", sigKp);
       renderCard("cardKosdaq", sigKq);
-      document.getElementById("marketAdvice").textContent = `💡 ${sigKp.advice} (기준일: ${sigKp.dateStr})`;
+      renderCard("cardFut", sigFut, basisTxt);
+      renderCard("cardKq150", sigKq150);
+
+      const hdrDt = document.getElementById("hdrDateText");
+      if (hdrDt && sigKp.dateStr) hdrDt.textContent = `기준일 ${sigKp.dateStr}`;
+      document.getElementById("marketAdvice").textContent = `💡 ${sigKp.advice} (선물·현물 동시 확인)`;
     } catch (e) {
-      document.getElementById("marketAdvice").textContent = "지수 조회 실패: 네트워크 연결을 확인하세요.";
+      document.getElementById("marketAdvice").textContent = "지수·선물 조회 실패: 네트워크 연결을 확인하세요.";
     }
   }
 
@@ -480,24 +500,27 @@
       </div>
     `).join("");
 
-    // 수급 테이블
+    // 수급 테이블 (외인 · 기관 · 개인 3주체)
     const sup = a.supply;
     if (sup && sup.dates.length) {
       document.getElementById("dSupSummary").textContent =
         `${sup.summaryText} | 5일 추정: 외인 ${sup.foreign5dEok >= 0 ? "+" : ""}${sup.foreign5dEok.toFixed(1)}억 / 기관 ${sup.organ5dEok >= 0 ? "+" : ""}${sup.organ5dEok.toFixed(1)}억`;
       document.getElementById("dSupTbody").innerHTML = sup.dates.slice(0, 5).map((d, i) => {
-        const f = sup.foreignNet[i], o = sup.organNet[i];
+        const f = sup.foreignNet[i], o = sup.organNet[i], indv = (sup.indivNet && sup.indivNet[i]) || 0;
         return `<tr>
           <td>${d}</td>
-          <td>${sup.closePrices[i].toLocaleString()}</td>
           <td class="${f > 0 ? "up" : f < 0 ? "down" : ""}">${f >= 0 ? "+" : ""}${f.toLocaleString()}</td>
           <td class="${o > 0 ? "up" : o < 0 ? "down" : ""}">${o >= 0 ? "+" : ""}${o.toLocaleString()}</td>
+          <td class="${indv > 0 ? "up" : indv < 0 ? "down" : ""}">${indv >= 0 ? "+" : ""}${indv.toLocaleString()}</td>
         </tr>`;
       }).join("");
     } else {
       document.getElementById("dSupSummary").textContent = "수급 데이터 조회 중...";
       document.getElementById("dSupTbody").innerHTML = "";
     }
+
+    // 실시간 호가 잔량 비동기 조회
+    loadOrderBook(a.meta.code);
 
     // 전문가 요약
     const fndTxt = a.fundamental ? a.fundamental.summaryText : "실적 조회 중";
@@ -556,6 +579,38 @@
       💰 1차(1:2) 수익: +${p1.toLocaleString()}원 / 2차(1:3): +${p2.toLocaleString()}원
     `;
   }
+
+  async function loadOrderBook(code) {
+    const area = document.getElementById("dOrderBookArea");
+    if (!area) return;
+    area.innerHTML = "실시간 매도·매수 호가 잔량 조회 중...";
+    const ob = await window.SwingEngine.fetchAskingPrice(code);
+    if (!ob || (ob.totalSell === 0 && ob.totalBuy === 0)) {
+      area.innerHTML = "장 마감 또는 호가 잔량 정보 없음";
+      return;
+    }
+    const tot = ob.totalSell + ob.totalBuy;
+    const sellPct = Math.round((ob.totalSell / tot) * 100);
+    const buyPct = 100 - sellPct;
+    area.innerHTML = `
+      <div style="display:flex; justify-content:space-between; font-weight:700; margin-bottom:5px;">
+        <span class="down">매도잔량 ${ob.totalSell.toLocaleString()}주 (${sellPct}%)</span>
+        <span class="up">매수잔량 ${ob.totalBuy.toLocaleString()}주 (${buyPct}%)</span>
+      </div>
+      <div style="display:flex; height:10px; border-radius:6px; overflow:hidden; background:#EEF2F7; margin-bottom:6px;">
+        <div style="width:${sellPct}%; background:#3B82F6;"></div>
+        <div style="width:${buyPct}%; background:#E11D48;"></div>
+      </div>
+      <div style="font-size:11px; color:#64748B;">※ 증권사별 거래원 상위 5곳은 아래 버튼으로 네이버 증권 창구 화면에서 바로 확인하세요.</div>
+    `;
+  }
+
+  document.getElementById("btnOpenBroker").addEventListener("click", () => {
+    if (!state.selected) return;
+    const url = `https://m.stock.naver.com/domestic/stock/${state.selected.meta.code}/investors`;
+    if (window.AndroidBridge && window.AndroidBridge.openExternalUrl) window.AndroidBridge.openExternalUrl(url);
+    else window.open(url, "_blank");
+  });
 
   document.getElementById("inpCap").addEventListener("input", recalcPosition);
   document.getElementById("inpRiskPct").addEventListener("input", recalcPosition);

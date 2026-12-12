@@ -346,7 +346,7 @@
     if (cached && now - cached.ts < CACHE_TTL_MS) return cached.info;
 
     const info = {
-      code, dates: [], foreignNet: [], organNet: [], closePrices: [],
+      code, dates: [], foreignNet: [], organNet: [], indivNet: [], closePrices: [],
       foreignHoldRatio: 0, foreignConsec: 0, organConsec: 0,
       doubleBuyToday: false, doubleBuyDays5d: 0, foreign5dEok: 0, organ5dEok: 0,
       summaryText: "수급 데이터 없음"
@@ -360,6 +360,7 @@
         info.dates.push(d.length === 8 ? `${d.slice(4, 6)}/${d.slice(6, 8)}` : d);
         info.foreignNet.push(Math.round(parseNum(it.foreignerPureBuyQuant)));
         info.organNet.push(Math.round(parseNum(it.organPureBuyQuant)));
+        info.indivNet.push(Math.round(parseNum(it.individualPureBuyQuant)));
         info.closePrices.push(parseNum(it.closePrice));
         if (idx === 0) info.foreignHoldRatio = parseNum(it.foreignerHoldRatio);
       });
@@ -969,11 +970,46 @@
     return results;
   }
 
+  async function fetchFuturesRealtime() {
+    try {
+      const data = JSON.parse(await nativeHttpGet("https://polling.finance.naver.com/api/realtime?query=SERVICE_INDEX:FUT,KPI200"));
+      const datas = (data.result && data.result.areas && data.result.areas[0] && data.result.areas[0].datas) || [];
+      const fut = datas.find((d) => d.cd === "FUT");
+      const kpi = datas.find((d) => d.cd === "KPI200");
+      return {
+        futClose: fut ? fut.nv / 100 : null,
+        futChangePct: fut ? fut.cr : null,
+        basis: kpi && kpi.bs != null ? kpi.bs / 100 : null,
+        status: fut ? fut.ms : ""
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function fetchAskingPrice(code) {
+    try {
+      const d = JSON.parse(await nativeHttpGet(`https://m.stock.naver.com/api/stock/${code}/askingPrice`));
+      const totalSell = Math.round(parseNum(d.totalSell));
+      const totalBuy = Math.round(parseNum(d.totalBuy));
+      return {
+        totalSell,
+        totalBuy,
+        sellTop: (d.sellInfo || []).slice(-3).reverse(),
+        buyTop: (d.buyInfo || []).slice(0, 3)
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   window.SwingEngine = {
     fetchStockUniverse,
     searchSingleStock,
     fetchOhlcv,
     fetchTimeframeChart,
+    fetchFuturesRealtime,
+    fetchAskingPrice,
     computeIndicators,
     fetchSupplyDemand,
     fetchFundamentals,

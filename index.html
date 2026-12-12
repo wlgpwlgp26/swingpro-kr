@@ -4,18 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>집사러가자</title>
-  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="style.css?v=5" />
 </head>
 <body>
-  <header class="app-header">
-    <div class="app-title">집사러가자 <span style="background:#FFFBEB; color:#B45309; border:1px solid #FDE68A;">에테르노 청담</span></div>
-    <button class="btn btn-sm" id="btnRefreshIdx">지수 새로고침 ↻</button>
+  <!-- 상단 문구 제거: 깔끔한 초슬림 새로고침 바 -->
+  <header class="app-header" style="padding:8px 14px; justify-content:space-between;">
+    <span id="hdrDateText" style="font-size:12px; font-weight:700; color:#64748B;">실시간 국내 스윙 분석</span>
+    <button class="btn btn-sm" id="btnRefreshIdx">지수·선물 새로고침 ↻</button>
   </header>
 
   <!-- TAB 1: 시장·스캔 -->
   <section id="page-home" class="page active">
     <div class="card">
-      <div class="card-title">🚦 코스피 · 코스닥 시장 신호등</div>
+      <div class="card-title">🚦 코스피 · 코스닥 · 선물 신호등</div>
       <div class="idx-grid">
         <div class="idx-box" id="cardKospi">
           <div class="idx-top"><span class="idx-name"><span class="dot YELLOW"></span>KOSPI</span></div>
@@ -26,6 +27,16 @@
           <div class="idx-top"><span class="idx-name"><span class="dot YELLOW"></span>KOSDAQ</span></div>
           <div class="idx-val">불러오는 중...</div>
           <div class="idx-meta">20일/200일선 분석 중</div>
+        </div>
+        <div class="idx-box" id="cardFut">
+          <div class="idx-top"><span class="idx-name"><span class="dot YELLOW"></span>코스피200 선물</span></div>
+          <div class="idx-val">불러오는 중...</div>
+          <div class="idx-meta">선물 추세·베이시스 분석 중</div>
+        </div>
+        <div class="idx-box" id="cardKq150">
+          <div class="idx-top"><span class="idx-name"><span class="dot YELLOW"></span>코스닥150 (ETF)</span></div>
+          <div class="idx-val">불러오는 중...</div>
+          <div class="idx-meta">코스닥 대형주 추세 분석 중</div>
         </div>
       </div>
       <div id="marketAdvice" class="idx-meta" style="margin-top:8px;"></div>
@@ -254,14 +265,26 @@
         <div id="dScoreBars"></div>
       </div>
 
-      <!-- 외국인·기관 수급 -->
+      <!-- 외국인·기관·개인 수급 & 거래원/호가 잔량 -->
       <div class="card">
-        <div class="card-title">🏦 외국인 · 기관 수급 (최근 5거래일)</div>
+        <div class="card-title">
+          <span>🏦 외국인 · 기관 · 개인 수급 (5거래일)</span>
+          <button class="help-btn" data-guide="broker_guide" title="거래원·수급 보는 법">?</button>
+        </div>
         <div id="dSupSummary" style="font-size:12px; font-weight:700; color:#1E293B; margin-bottom:6px;"></div>
         <table class="sup-tbl">
-          <thead><tr><th>일자</th><th>종가</th><th>외국인(주)</th><th>기관(주)</th></tr></thead>
+          <thead><tr><th>일자</th><th>외국인</th><th>기관</th><th>개인</th></tr></thead>
           <tbody id="dSupTbody"></tbody>
         </table>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>🏛️ 실시간 호가 잔량 & 거래원(창구)</span>
+          <button class="help-btn" data-guide="broker_guide" title="거래원 보는 법">?</button>
+        </div>
+        <div id="dOrderBookArea" style="font-size:12px; color:#475569; margin-bottom:8px;">호가 잔량 불러오는 중...</div>
+        <button class="btn btn-sm btn-full" id="btnOpenBroker">네이버 증권 거래원(매수·매도 상위 5개 창구) 바로 보기 ↗</button>
       </div>
 
       <!-- 전문가 핵심 진단 & 미너비니 체크리스트 -->
@@ -310,9 +333,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=4"></script>
-  <script src="engine.js?v=4"></script>
-  <script src="chart.js?v=4"></script>
-  <script src="app.js?v=4"></script>
+  <script src="guides.js?v=5"></script>
+  <script src="engine.js?v=5"></script>
+  <script src="chart.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>
