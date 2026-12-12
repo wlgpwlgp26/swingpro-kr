@@ -209,17 +209,18 @@
     return null;
   }
 
-  async function fetchOhlcv(symbol, days = 460) {
+  async function fetchOhlcv(symbol, days = 460, timeframe = "day") {
+    const cacheKey = `${symbol}_${timeframe}`;
     const now = Date.now();
-    const cached = _ohlcvCache.get(symbol);
-    if (cached && now - cached.ts < CACHE_TTL_MS) return cached.rows;
+    const cached = _ohlcvCache.get(cacheKey);
+    const ttl = timeframe === "day" ? CACHE_TTL_MS : 60 * 1000;
+    if (cached && now - cached.ts < ttl) return cached.rows;
 
     const endDt = new Date(now + 86400000);
     const startDt = new Date(now - days * 86400000);
-    const url = `https://fchart.stock.naver.com/siseJson.naver?symbol=${encodeURIComponent(symbol)}&requestType=1&startTime=${fmtDateYMD(startDt)}&endTime=${fmtDateYMD(endDt)}&timeframe=day`;
+    const url = `https://fchart.stock.naver.com/siseJson.naver?symbol=${encodeURIComponent(symbol)}&requestType=1&startTime=${fmtDateYMD(startDt)}&endTime=${fmtDateYMD(endDt)}&timeframe=${timeframe}`;
     try {
       const raw = await nativeHttpGet(url);
-      // 네이버 fchart 응답은 작은따옴표 헤더가 섞여 있어 정규화 후 파싱
       const normalized = raw.trim().replace(/'/g, '"').replace(/,\s*\]/g, "]");
       const arr = JSON.parse(normalized);
       if (!Array.isArray(arr) || arr.length < 2) return null;
@@ -239,11 +240,104 @@
         });
       }
       if (!rows.length) return null;
-      _ohlcvCache.set(symbol, { ts: now, rows });
+      _ohlcvCache.set(cacheKey, { ts: now, rows });
       return rows;
     } catch (_) {
       return null;
     }
+  }
+
+  async function fetchMinuteBars(code, intervalMin = 5) {
+    const now = Date.now();
+    const rawKey = `${code}_min1_raw`;
+    let min1 = null;
+    const cached = _ohlcvCache.get(rawKey);
+    if (cached && now - cached.ts < 45 * 1000) {
+      min1 = cached.rows;
+    } else {
+      const endDt = new Date(now + 86400000);
+      const startDt = new Date(now - 10 * 86400000);
+      const url = `https://api.stock.naver.com/chart/domestic/item/${encodeURIComponent(code)}/minute?startDateTime=${fmtDateYMD(startDt)}0900&endDateTime=${fmtDateYMD(endDt)}2000`;
+      try {
+        const items = JSON.parse(await nativeHttpGet(url));
+        if (!Array.isArray(items) || !items.length) return null;
+        min1 = [];
+        let prevDay = "";
+        let prevCumVol = 0;
+        for (const it of items) {
+          const dt = String(it.localDateTime || "");
+          if (dt.length < 12) continue;
+          const dayPart = dt.slice(0, 8);
+          const hh = Number(dt.slice(8, 10));
+          const mm = Number(dt.slice(10, 12));
+          const o = Number(it.openPrice) || Number(it.currentPrice);
+          const h = Number(it.highPrice) || o;
+          const l = Number(it.lowPrice) || o;
+          const c = Number(it.currentPrice) || o;
+          const cumV = Number(it.accumulatedTradingVolume) || 0;
+          let vol = 0;
+          if (dayPart !== prevDay) {
+            vol = cumV;
+            prevDay = dayPart;
+          } else {
+            vol = Math.max(0, cumV - prevCumVol);
+          }
+          prevCumVol = cumV;
+          if (!c || c <= 0) continue;
+          min1.push({
+            dayPart, hh, mm,
+            date: `${dt.slice(4, 6)}-${dt.slice(6, 8)} ${dt.slice(8, 10)}:${dt.slice(10, 12)}`,
+            open: o, high: h, low: l, close: c, volume: vol
+          });
+        }
+        if (min1.length) _ohlcvCache.set(rawKey, { ts: now, rows: min1 });
+      } catch (_) {
+        return null;
+      }
+    }
+
+    if (!min1 || !min1.length) return null;
+    if (intervalMin <= 1) return min1;
+
+    // 3분 / 5분 / 10분 / 15분 / 30분 / 60분(시간봉) 집계
+    const grouped = [];
+    let curKey = "";
+    let curBar = null;
+    for (const b of min1) {
+      const totalM = b.hh * 60 + b.mm;
+      const bucketM = Math.floor(totalM / intervalMin) * intervalMin;
+      const bH = String(Math.floor(bucketM / 60)).padStart(2, "0");
+      const bM = String(bucketM % 60).padStart(2, "0");
+      const key = `${b.dayPart}_${bH}${bM}`;
+      if (key !== curKey) {
+        if (curBar) grouped.push(curBar);
+        curKey = key;
+        curBar = {
+          date: `${b.dayPart.slice(4, 6)}-${b.dayPart.slice(6, 8)} ${bH}:${bM}`,
+          open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume
+        };
+      } else {
+        if (b.high > curBar.high) curBar.high = b.high;
+        if (b.low < curBar.low) curBar.low = b.low;
+        curBar.close = b.close;
+        curBar.volume += b.volume;
+      }
+    }
+    if (curBar) grouped.push(curBar);
+    return grouped;
+  }
+
+  async function fetchTimeframeChart(code, tf) {
+    let rows = null;
+    if (tf === "day") rows = await fetchOhlcv(code, 460, "day");
+    else if (tf === "week") rows = await fetchOhlcv(code, 1200, "week");
+    else if (tf === "month") rows = await fetchOhlcv(code, 2600, "month");
+    else if (tf.endsWith("m")) {
+      const mins = parseInt(tf, 10) || 5;
+      rows = await fetchMinuteBars(code, mins);
+    }
+    if (!rows || !rows.length) return null;
+    return { rows, ind: computeIndicators(rows), timeframe: tf };
   }
 
   async function fetchSupplyDemand(code) {
@@ -879,6 +973,8 @@
     fetchStockUniverse,
     searchSingleStock,
     fetchOhlcv,
+    fetchTimeframeChart,
+    computeIndicators,
     fetchSupplyDemand,
     fetchFundamentals,
     computeRsRawScore,

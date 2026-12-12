@@ -7,6 +7,7 @@
     filtered: [],
     byCode: new Map(),
     selected: null,
+    currentTf: "day",
     scanning: false,
     cancelled: false,
     currentTab: "home"
@@ -14,7 +15,10 @@
 
   const chart = new window.MobileCandlestickChart(
     document.getElementById("chartCanvas"),
-    document.getElementById("chartHud")
+    document.getElementById("chartHud"),
+    (isCross) => {
+      document.getElementById("btnCrossMode").classList.toggle("active", isCross);
+    }
   );
 
   // ------------------------------------------------------------------
@@ -64,7 +68,7 @@
     document.getElementById("guideModal").classList.add("open");
   }
 
-  document.querySelectorAll(".help-btn").forEach((btn) => {
+  document.querySelectorAll(".help-btn, .chip-q").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       openGuideModal(btn.dataset.guide);
@@ -511,7 +515,26 @@
       `<div style="color:${ok ? "#047857" : "#94A3B8"}; font-weight:${ok ? "600" : "400"};">${ok ? "✅" : "⬜"} ${txt}</div>`
     ).join("");
 
-    chart.setAnalysis(a);
+    // 현재 선택된 봉 주기(일/주/월/분봉)에 맞춰 차트 로드
+    loadChartForTimeframe(state.currentTf);
+  }
+
+  async function loadChartForTimeframe(tf) {
+    if (!state.selected) return;
+    state.currentTf = tf;
+    const a = state.selected;
+    if (tf === "day") {
+      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: "day" });
+      return;
+    }
+    document.getElementById("chartHud").textContent = `${tf} 차트 데이터를 불러오는 중...`;
+    const res = await window.SwingEngine.fetchTimeframeChart(a.meta.code, tf);
+    if (!res || !res.rows.length) {
+      document.getElementById("chartHud").textContent = `${tf} 데이터가 없어 일봉으로 표시합니다.`;
+      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: "day" });
+      return;
+    }
+    chart.setData({ rows: res.rows, ind: res.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: tf });
   }
 
   function recalcPosition() {
@@ -543,38 +566,81 @@
     else window.open(url, "_blank");
   });
 
-  // 차트 툴바 토글
-  document.querySelectorAll("[data-bars]").forEach((btn) => {
+  // 봉 주기(일/주/월/분봉 드롭다운) 컨트롤
+  const minDrop = document.getElementById("minDropdown");
+  const btnMin = document.getElementById("btnMinMenu");
+
+  function setActiveTfButton(tf) {
+    document.querySelectorAll(".tf-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".min-opt").forEach((o) => o.classList.toggle("active", o.dataset.tf === tf));
+    if (tf.endsWith("m")) {
+      btnMin.classList.add("active");
+      btnMin.textContent = (tf === "60m" ? "60분" : tf.replace("m", "분")) + " ▾";
+    } else {
+      btnMin.textContent = "분봉 ▾";
+      const match = document.querySelector(`.tf-btn[data-tf="${tf}"]`);
+      if (match) match.classList.add("active");
+    }
+  }
+
+  document.querySelectorAll(".tf-btn[data-tf]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll("[data-bars]").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      chart.bars = Number(btn.dataset.bars);
-      chart.draw();
+      minDrop.classList.remove("open");
+      setActiveTfButton(btn.dataset.tf);
+      loadChartForTimeframe(btn.dataset.tf);
     });
   });
 
-  const bindToggle = (id, prop) => {
-    document.getElementById(id).addEventListener("click", (e) => {
+  btnMin.addEventListener("click", (e) => {
+    e.stopPropagation();
+    minDrop.classList.toggle("open");
+  });
+
+  document.querySelectorAll(".min-opt").forEach((opt) => {
+    opt.addEventListener("click", (e) => {
+      e.stopPropagation();
+      minDrop.classList.remove("open");
+      setActiveTfButton(opt.dataset.tf);
+      loadChartForTimeframe(opt.dataset.tf);
+    });
+  });
+
+  document.addEventListener("click", () => minDrop.classList.remove("open"));
+
+  // 줌 / 십자선 / 초기화 버튼
+  document.getElementById("btnZoomIn").addEventListener("click", () => chart.zoom(0.75));
+  document.getElementById("btnZoomOut").addEventListener("click", () => chart.zoom(1.32));
+  document.getElementById("btnChartReset").addEventListener("click", () => chart.resetView());
+  document.getElementById("btnCrossMode").addEventListener("click", (e) => {
+    const next = !chart.crosshairMode;
+    chart.setCrosshairMode(next);
+    e.target.classList.toggle("active", next);
+  });
+
+  // 차트 지표 토글 칩
+  const bindChip = (btnId, chipId, prop) => {
+    document.getElementById(btnId).addEventListener("click", () => {
       chart[prop] = !chart[prop];
-      e.target.classList.toggle("active", chart[prop]);
+      document.getElementById(chipId).classList.toggle("active", chart[prop]);
       chart.draw();
     });
   };
-  bindToggle("togMa", "showMa");
-  bindToggle("togBb", "showBb");
-  bindToggle("togCloud", "showCloud");
-  bindToggle("togLvl", "showLevels");
+  bindChip("togMa", "chipMa", "showMa");
+  bindChip("togBb", "chipBb", "showBb");
+  bindChip("togCloud", "chipCloud", "showCloud");
+  bindChip("togLvl", "chipLvl", "showLevels");
+  bindChip("togFibo", "chipFibo", "showFibo");
 
   document.getElementById("togRsi").addEventListener("click", () => {
     chart.oscMode = "RSI";
-    document.getElementById("togRsi").classList.add("active");
-    document.getElementById("togMacd").classList.remove("active");
+    document.getElementById("chipRsi").classList.add("active");
+    document.getElementById("chipMacd").classList.remove("active");
     chart.draw();
   });
   document.getElementById("togMacd").addEventListener("click", () => {
     chart.oscMode = "MACD";
-    document.getElementById("togMacd").classList.add("active");
-    document.getElementById("togRsi").classList.remove("active");
+    document.getElementById("chipMacd").classList.add("active");
+    document.getElementById("chipRsi").classList.remove("active");
     chart.draw();
   });
 

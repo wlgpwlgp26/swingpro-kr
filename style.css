@@ -392,13 +392,108 @@ input:focus, select:focus {
 .tag-sup { background: #ECFDF5; border-color: #A7F3D0; color: #047857; }
 .tag-risk { background: #FFFBEB; border-color: #FDE68A; color: #B45309; }
 
-/* 차트 영역 */
+/* 차트 영역 (MTS 봉주기 바 + 분봉 드롭다운 + 지표 ? 칩) */
+.tf-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+  position: relative;
+}
+
+.tf-group {
+  display: flex;
+  border: 1px solid #DCE3EC;
+  border-radius: 8px;
+  overflow: visible;
+  background: #F8FAFC;
+}
+
+.tf-btn {
+  background: transparent;
+  border: none;
+  border-right: 1px solid #E2E8F0;
+  color: #475569;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tf-btn:last-child { border-right: none; }
+.tf-btn.active {
+  background: #FFFFFF;
+  color: #0F172A;
+  box-shadow: inset 0 0 0 1.5px #0F172A;
+  border-radius: 7px;
+}
+
+.min-dropdown {
+  display: none;
+  position: absolute;
+  top: 36px;
+  left: 96px;
+  width: 112px;
+  background: #FFFFFF;
+  border: 1.5px solid #0F172A;
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+  z-index: 60;
+  overflow: hidden;
+}
+.min-dropdown.open { display: block; }
+.min-opt {
+  padding: 10px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1E293B;
+  cursor: pointer;
+  border-bottom: 1px solid #F1F5F9;
+}
+.min-opt:last-child { border-bottom: none; }
+.min-opt.active { background: #EFF6FF; color: #2563EB; font-weight: 800; }
+.min-opt:active { background: #F1F5F9; }
+
 .chart-toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
   margin-bottom: 8px;
 }
+
+.ind-chip {
+  display: inline-flex;
+  align-items: center;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.ind-chip .chip-lbl {
+  background: transparent;
+  border: none;
+  color: #475569;
+  padding: 5px 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ind-chip.active {
+  background: #111827;
+  border-color: #111827;
+}
+.ind-chip.active .chip-lbl { color: #FFFFFF; }
+.ind-chip .chip-q {
+  background: rgba(148, 163, 184, 0.18);
+  border: none;
+  border-left: 1px solid rgba(148, 163, 184, 0.25);
+  color: #64748B;
+  width: 21px;
+  height: 25px;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.ind-chip.active .chip-q { color: #93C5FD; }
 
 .hud-bar {
   background: #F8FAFC;
@@ -415,12 +510,12 @@ input:focus, select:focus {
 
 #chartCanvas {
   width: 100%;
-  height: 365px;
+  height: 410px;
   display: block;
   border-radius: 10px;
   border: 1px solid #E6ECF3;
   background: #FFFFFF;
-  touch-action: pan-y;
+  touch-action: none;
 }
 
 /* 상세 지표 그리드 */

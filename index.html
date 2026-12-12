@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>집사러가자</title>
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=4" />
 </head>
 <body>
   <header class="app-header">
@@ -186,20 +186,42 @@
         <div id="dBadges" class="sc-meta" style="margin-top:6px;"></div>
       </div>
 
-      <!-- 인터랙티브 캔들차트 -->
+      <!-- 인터랙티브 캔들차트 (MTS 봉주기 + 분봉 드롭다운 + 피보나치 + ? 원리 설명) -->
       <div class="card">
-        <div class="chart-toolbar">
-          <button class="btn btn-sm btn-toggle" data-bars="65">3개월</button>
-          <button class="btn btn-sm btn-toggle active" data-bars="110">5개월</button>
-          <button class="btn btn-sm btn-toggle" data-bars="220">1년</button>
-          <button class="btn btn-sm btn-toggle active" id="togMa">이평선</button>
-          <button class="btn btn-sm btn-toggle active" id="togBb">볼린저</button>
-          <button class="btn btn-sm btn-toggle active" id="togCloud">구름</button>
-          <button class="btn btn-sm btn-toggle active" id="togLvl">타점선</button>
-          <button class="btn btn-sm btn-toggle active" id="togRsi">RSI</button>
-          <button class="btn btn-sm btn-toggle" id="togMacd">MACD</button>
+        <div class="tf-bar">
+          <div class="tf-group">
+            <button class="tf-btn active" data-tf="day">일</button>
+            <button class="tf-btn" data-tf="week">주</button>
+            <button class="tf-btn" data-tf="month">월</button>
+            <button class="tf-btn" id="btnMinMenu">분봉 ▾</button>
+          </div>
+          <div style="flex:1;"></div>
+          <button class="btn btn-sm" id="btnZoomIn" title="확대">＋</button>
+          <button class="btn btn-sm" id="btnZoomOut" title="축소">－</button>
+          <button class="btn btn-sm btn-toggle" id="btnCrossMode" title="십자선 조회">✚ 십자선</button>
+          <button class="btn btn-sm" id="btnChartReset" title="초기화">↺</button>
+
+          <div class="min-dropdown" id="minDropdown">
+            <div class="min-opt" data-tf="1m">1분</div>
+            <div class="min-opt" data-tf="3m">3분</div>
+            <div class="min-opt" data-tf="5m">5분</div>
+            <div class="min-opt" data-tf="10m">10분</div>
+            <div class="min-opt" data-tf="15m">15분</div>
+            <div class="min-opt" data-tf="30m">30분</div>
+            <div class="min-opt" data-tf="60m">60분 (1시간)</div>
+          </div>
         </div>
-        <div class="hud-bar" id="chartHud">차트를 터치·드래그하면 일자별 수치가 표시됩니다.</div>
+
+        <div class="chart-toolbar">
+          <span class="ind-chip active" id="chipMa"><button class="chip-lbl" id="togMa">이평선</button><button class="chip-q" data-guide="chart_ma">?</button></span>
+          <span class="ind-chip active" id="chipBb"><button class="chip-lbl" id="togBb">볼린저</button><button class="chip-q" data-guide="chart_bb">?</button></span>
+          <span class="ind-chip active" id="chipCloud"><button class="chip-lbl" id="togCloud">일목구름</button><button class="chip-q" data-guide="cloud">?</button></span>
+          <span class="ind-chip active" id="chipLvl"><button class="chip-lbl" id="togLvl">타점선</button><button class="chip-q" data-guide="chart_levels">?</button></span>
+          <span class="ind-chip" id="chipFibo"><button class="chip-lbl" id="togFibo">피보나치</button><button class="chip-q" data-guide="chart_fibo">?</button></span>
+          <span class="ind-chip active" id="chipRsi"><button class="chip-lbl" id="togRsi">RSI</button><button class="chip-q" data-guide="chart_rsi">?</button></span>
+          <span class="ind-chip" id="chipMacd"><button class="chip-lbl" id="togMacd">MACD</button><button class="chip-q" data-guide="chart_macd">?</button></span>
+        </div>
+        <div class="hud-bar" id="chartHud">좌우 드래그: 이동 · 봉 터치/십자선: 고가·저가·라인 가격 표시</div>
         <canvas id="chartCanvas"></canvas>
       </div>
 
@@ -288,9 +310,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=2"></script>
-  <script src="engine.js?v=2"></script>
-  <script src="chart.js?v=2"></script>
-  <script src="app.js?v=2"></script>
+  <script src="guides.js?v=4"></script>
+  <script src="engine.js?v=4"></script>
+  <script src="chart.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
