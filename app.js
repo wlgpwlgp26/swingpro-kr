@@ -339,8 +339,9 @@
       }
       prelim.sort((a, b) => b.totalScore - a.totalScore);
 
-      // 상위 60종목 수급 + 실적 보강
-      const topCodes = prelim.slice(0, Math.min(60, prelim.length)).map((x) => x.meta.code);
+      // 상위 후보 수급 + 실적 보강 (광역 스캔은 상위 80종목, 기본 60종목)
+      const enrichLimit = topPerMarket >= 300 ? 80 : 60;
+      const topCodes = prelim.slice(0, Math.min(enrichLimit, prelim.length)).map((x) => x.meta.code);
       const enrichMap = await window.SwingEngine.runPool(
         topCodes, 8,
         async (code) => {
