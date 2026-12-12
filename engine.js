@@ -1038,15 +1038,17 @@
         return null;
       }
     };
-    const [fxRaw, nqRaw, spRaw] = await Promise.all([
+    const [fxRaw, nqRaw, spRaw, soxRaw] = await Promise.all([
       nativeHttpGet("https://api.stock.naver.com/marketindex/exchange/FX_USDKRW").catch(() => "{}"),
       nativeHttpGet("https://api.stock.naver.com/index/.IXIC/basic").catch(() => "{}"),
-      nativeHttpGet("https://api.stock.naver.com/index/.INX/basic").catch(() => "{}")
+      nativeHttpGet("https://api.stock.naver.com/index/.INX/basic").catch(() => "{}"),
+      nativeHttpGet("https://api.stock.naver.com/index/.SOX/basic").catch(() => "{}")
     ]);
     return {
       usdkrw: parseItem(fxRaw, true),
       nasdaq: parseItem(nqRaw, false),
-      sp500: parseItem(spRaw, false)
+      sp500: parseItem(spRaw, false),
+      sox: parseItem(soxRaw, false)
     };
   }
 

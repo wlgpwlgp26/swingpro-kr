@@ -256,6 +256,7 @@
       renderM("macUsd", "원/달러 환율", m.usdkrw, "원");
       renderM("macNq", "미국 나스닥", m.nasdaq);
       renderM("macSp", "S&P 500", m.sp500);
+      renderM("macSox", "필라델피아 반도체", m.sox);
     } catch (_) {}
   }
 

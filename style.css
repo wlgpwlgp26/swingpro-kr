@@ -184,8 +184,8 @@ body {
 /* 글로벌 핵심 지표 미니 바 & 증시 뉴스 리스트 */
 .macro-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 7px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
   margin-bottom: 11px;
 }
 .macro-box {
