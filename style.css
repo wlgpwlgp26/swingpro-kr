@@ -181,6 +181,72 @@ body {
 .inv-card .lbl { font-size: 11px; color: #64748B; font-weight: 600; }
 .inv-card .val { font-size: 14px; font-weight: 800; margin-top: 3px; }
 
+/* 글로벌 핵심 지표 미니 바 & 증시 뉴스 리스트 */
+.macro-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  margin-bottom: 11px;
+}
+.macro-box {
+  background: #F8FAFC;
+  border: 1px solid #EAEFF5;
+  border-radius: 10px;
+  padding: 8px 9px;
+}
+.macro-lbl { font-size: 10.5px; font-weight: 700; color: #64748B; }
+.macro-val { font-size: 13px; font-weight: 800; color: #0F172A; margin-top: 2px; }
+.macro-chg { font-size: 11px; font-weight: 700; }
+
+.news-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.news-tab {
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #E2E8F0;
+  border-radius: 18px;
+  padding: 4px 11px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.news-tab.active {
+  background: #111827;
+  color: #FFFFFF;
+  border-color: #111827;
+}
+
+.news-item {
+  padding: 9px 2px;
+  border-bottom: 1px solid #F1F5F9;
+  cursor: pointer;
+}
+.news-item:last-child { border-bottom: none; padding-bottom: 2px; }
+.news-item:active { background: #F8FAFF; }
+.news-tit {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0F172A;
+  line-height: 1.4;
+}
+.news-meta {
+  font-size: 11px;
+  color: #64748B;
+  margin-top: 3px;
+}
+.news-desc {
+  font-size: 11.5px;
+  color: #475569;
+  margin-top: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 /* 입력 & 버튼 */
 .row {
   display: flex;

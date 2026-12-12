@@ -1024,6 +1024,54 @@
     }
   }
 
+  async function fetchGlobalMacro() {
+    const parseItem = (raw, isFx) => {
+      try {
+        const d = JSON.parse(raw);
+        const obj = isFx ? (d.exchangeInfo || {}) : d;
+        return {
+          price: obj.closePrice || "-",
+          ratio: parseNum(obj.fluctuationsRatio),
+          diff: obj.fluctuations || obj.compareToPreviousClosePrice || "0"
+        };
+      } catch (_) {
+        return null;
+      }
+    };
+    const [fxRaw, nqRaw, spRaw] = await Promise.all([
+      nativeHttpGet("https://api.stock.naver.com/marketindex/exchange/FX_USDKRW").catch(() => "{}"),
+      nativeHttpGet("https://api.stock.naver.com/index/.IXIC/basic").catch(() => "{}"),
+      nativeHttpGet("https://api.stock.naver.com/index/.INX/basic").catch(() => "{}")
+    ]);
+    return {
+      usdkrw: parseItem(fxRaw, true),
+      nasdaq: parseItem(nqRaw, false),
+      sp500: parseItem(spRaw, false)
+    };
+  }
+
+  async function fetchMarketNews(category = "mainnews", pageSize = 7) {
+    try {
+      const items = JSON.parse(
+        await nativeHttpGet(`https://m.stock.naver.com/api/news/list?category=${category}&pageSize=${pageSize}&page=1`)
+      );
+      if (!Array.isArray(items)) return [];
+      return items.map((it) => {
+        const dt = String(it.dt || "");
+        const timeStr = dt.length >= 12 ? `${dt.slice(4, 6)}/${dt.slice(6, 8)} ${dt.slice(8, 10)}:${dt.slice(10, 12)}` : "";
+        return {
+          title: it.tit || "",
+          office: it.ohnm || "",
+          time: timeStr,
+          summary: (it.subcontent || "").trim(),
+          url: it.oid && it.aid ? `https://n.news.naver.com/mnews/article/${it.oid}/${it.aid}` : "https://m.stock.naver.com/news"
+        };
+      }).filter((x) => x.title);
+    } catch (_) {
+      return [];
+    }
+  }
+
   window.SwingEngine = {
     fetchStockUniverse,
     searchSingleStock,
@@ -1032,6 +1080,8 @@
     fetchFuturesRealtime,
     fetchIndexInvestors,
     fetchAskingPrice,
+    fetchGlobalMacro,
+    fetchMarketNews,
     computeIndicators,
     fetchSupplyDemand,
     fetchFundamentals,

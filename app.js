@@ -228,7 +228,72 @@
     }
   });
 
-  document.getElementById("btnRefreshIdx").addEventListener("click", refreshMarketSignals);
+  document.getElementById("btnRefreshIdx").addEventListener("click", () => {
+    refreshMarketSignals();
+    refreshGlobalMacro();
+    loadMarketNews(currentNewsCat);
+  });
+
+  // ------------------------------------------------------------------
+  // 글로벌 핵심 지표 (원/달러 환율 · 나스닥 · S&P500) + 실시간 증시 뉴스
+  // ------------------------------------------------------------------
+  let currentNewsCat = "mainnews";
+
+  async function refreshGlobalMacro() {
+    const renderM = (id, label, item, suffix = "") => {
+      const el = document.getElementById(id);
+      if (!el || !item) return;
+      const cls = item.ratio > 0 ? "up" : item.ratio < 0 ? "down" : "";
+      const sign = item.ratio > 0 ? "+" : "";
+      el.innerHTML = `
+        <div class="macro-lbl">${label}</div>
+        <div class="macro-val">${item.price}${suffix}</div>
+        <div class="macro-chg ${cls}">${sign}${item.ratio.toFixed(2)}%</div>
+      `;
+    };
+    try {
+      const m = await window.SwingEngine.fetchGlobalMacro();
+      renderM("macUsd", "원/달러 환율", m.usdkrw, "원");
+      renderM("macNq", "미국 나스닥", m.nasdaq);
+      renderM("macSp", "S&P 500", m.sp500);
+    } catch (_) {}
+  }
+
+  async function loadMarketNews(category = "mainnews") {
+    currentNewsCat = category;
+    const box = document.getElementById("newsListBox");
+    if (!box) return;
+    box.innerHTML = `<div style="padding:12px 0; color:#64748B;">뉴스를 불러오는 중...</div>`;
+    const list = await window.SwingEngine.fetchMarketNews(category, 6);
+    if (!list.length) {
+      box.innerHTML = `<div style="padding:12px 0; color:#94A3B8;">불러온 뉴스가 없습니다.</div>`;
+      return;
+    }
+    box.innerHTML = list.map((n, idx) => `
+      <div class="news-item" data-nidx="${idx}">
+        <div class="news-tit">${n.title}</div>
+        <div class="news-meta">${n.office}${n.time ? " · " + n.time : ""}</div>
+        ${n.summary ? `<div class="news-desc">${n.summary}</div>` : ""}
+      </div>
+    `).join("");
+
+    box.querySelectorAll(".news-item").forEach((el) => {
+      el.addEventListener("click", () => {
+        const item = list[Number(el.dataset.nidx)];
+        if (!item || !item.url) return;
+        if (window.AndroidBridge && window.AndroidBridge.openExternalUrl) window.AndroidBridge.openExternalUrl(item.url);
+        else window.open(item.url, "_blank");
+      });
+    });
+  }
+
+  document.querySelectorAll(".news-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".news-tab").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      loadMarketNews(btn.dataset.ncat);
+    });
+  });
 
   // ------------------------------------------------------------------
   // 개별 종목 즉시 분석
@@ -781,6 +846,8 @@
 
   window.addEventListener("resize", () => { if (state.currentTab === "detail") chart.draw(); });
 
-  // 초기 지수 신호등 로드
+  // 초기 지수 신호등 + 글로벌 지표 + 증시 뉴스 로드
   refreshMarketSignals();
+  refreshGlobalMacro();
+  loadMarketNews("mainnews");
 })();
