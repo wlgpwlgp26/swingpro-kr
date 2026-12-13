@@ -1297,27 +1297,58 @@
     };
   }
 
-  async function fetchConsensusAndResearch(code) {
+  function isPreferredStock(code, name) {
+    if (!code || code.length !== 6) return false;
+    if (/우[0-9A-Z]?(\(전환\))?$/.test(name || "")) return true;
+    return !code.endsWith("0");
+  }
+
+  async function fetchConsensusAndResearch(code, meta = null) {
     const now = Date.now();
     const cached = _consensusCache.get(code);
     if (cached && now - cached.ts < CACHE_TTL_MS) return cached.info;
 
     const info = {
-      code, targetPrice: 0, recommMean: 0, recommLabel: "의견 없음",
+      code, targetPrice: 0, rawCommonTarget: 0, isPrefAdjusted: false,
+      commonName: "", commonClose: 0, prefDiscountPct: 0,
+      recommMean: 0, recommLabel: "의견 없음",
       createDate: "", researches: []
     };
     try {
       const d = JSON.parse(await nativeHttpGet(`https://m.stock.naver.com/api/stock/${encodeURIComponent(code)}/integration`));
       const c = d.consensusInfo || {};
-      const tp = parseNum(c.priceTargetMean);
+      const rawTp = parseNum(c.priceTargetMean);
       const rm = parseNum(c.recommMean);
-      info.targetPrice = tp > 0 ? Math.round(tp) : 0;
+      const stockName = (meta && meta.name) || d.stockName || "";
+      const curClose = (meta && meta.closePrice) || 0;
+
+      info.rawCommonTarget = rawTp > 0 ? Math.round(rawTp) : 0;
+      info.targetPrice = info.rawCommonTarget;
       info.recommMean = rm > 0 ? Math.round(rm * 100) / 100 : 0;
       info.createDate = c.createDate || "";
       if (rm >= 4.2) info.recommLabel = "강력매수";
       else if (rm >= 3.8) info.recommLabel = "매수";
       else if (rm >= 3.2) info.recommLabel = "매수우위/중립";
       else if (rm > 0) info.recommLabel = "중립/주의";
+
+      // 우선주 판별: 네이버 API가 보통주 목표가를 그대로 반환하므로 본주 대비 현재 괴리율로 정밀 환산!
+      if (rawTp > 0 && isPreferredStock(code, stockName)) {
+        const commonCode = code.slice(0, 5) + "0";
+        const [commonMeta, prefBasic] = await Promise.all([
+          fetchBasicMeta(commonCode),
+          curClose > 0 ? Promise.resolve({ closePrice: curClose }) : fetchBasicMeta(code)
+        ]);
+        const prefP = (prefBasic && prefBasic.closePrice) || curClose;
+        const commP = commonMeta && commonMeta.closePrice ? commonMeta.closePrice : 0;
+        if (commP > 0 && prefP > 0) {
+          const ratio = prefP / commP;
+          info.targetPrice = roundKrxPrice(rawTp * ratio);
+          info.isPrefAdjusted = true;
+          info.commonName = commonMeta.name || (stockName.replace(/우[0-9A-Z]?(\(전환\))?$/, ""));
+          info.commonClose = Math.round(commP);
+          info.prefDiscountPct = Math.round((ratio - 1) * 1000) / 10; // 예: -63.8%
+        }
+      }
 
       const list = Array.isArray(d.researches) ? d.researches.slice(0, 4) : [];
       info.researches = list.map((r) => {
@@ -1512,9 +1543,15 @@
       upsidePct = Math.round(((consensus.targetPrice / cur) - 1) * 1000) / 10;
       if (upsidePct >= 15 && consensus.recommMean >= 3.8) outlookPts += 1;
       else if (upsidePct < 0) outlookPts -= 1;
-      outlookReasons.push(
-        `🎯 [증권사 컨센서스] 평균 목표가 ${consensus.targetPrice.toLocaleString()}원 (현재가 대비 ${upsidePct >= 0 ? "+" : ""}${upsidePct}%) · 투자의견 ${consensus.recommMean}/5.0 (${consensus.recommLabel})`
-      );
+      if (consensus.isPrefAdjusted) {
+        outlookReasons.push(
+          `🎯 [우선주 환산 목표가] ${consensus.targetPrice.toLocaleString()}원 (상승여력 ${upsidePct >= 0 ? "+" : ""}${upsidePct}%) · 본주 ${consensus.commonName} 목표가(${consensus.rawCommonTarget.toLocaleString()}원)에 현재 괴리율(${consensus.prefDiscountPct}%) 반영`
+        );
+      } else {
+        outlookReasons.push(
+          `🎯 [증권사 컨센서스] 평균 목표가 ${consensus.targetPrice.toLocaleString()}원 (현재가 대비 ${upsidePct >= 0 ? "+" : ""}${upsidePct}%) · 투자의견 ${consensus.recommMean}/5.0 (${consensus.recommLabel})`
+        );
+      }
     } else {
       outlookReasons.push(`🎯 [컨센서스] 증권사 목표주가 커버리지 없음 (기술적·수급 지표 중심 판단 필요)`);
     }

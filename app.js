@@ -617,7 +617,7 @@
     // 보유종목 전용: 컨센서스 조회 후 물타기(-)/불타기(+) + 전망/주가예상 + 행동지침 렌더링
     advSec.style.display = "block";
     document.getElementById("dOutlookCard").innerHTML = `<div class="card-title">🔮 보유종목 전망 &amp; 주가 예상</div><div style="color:#64748B; font-size:12px;">증권사 목표주가·리포트 및 기술적 근거 분석 중...</div>`;
-    const consensus = await window.SwingEngine.fetchConsensusAndResearch(m.code);
+    const consensus = await window.SwingEngine.fetchConsensusAndResearch(m.code, m);
     if (!state.selected || state.selected.meta.code !== m.code) return;
     const adv = window.SwingEngine.buildHoldingAdvisor(a, h, consensus);
     renderHoldingAdvisor(adv, h);
@@ -722,9 +722,9 @@
     const cons = adv.consensus;
     const consHtml = cons && cons.targetPrice > 0
       ? `<div class="plan-box" style="margin-bottom:8px; background:#F0F6FF; border-color:#BFDBFE;">
-           <div class="lbl">🏦 증권사 애널리스트 컨센서스 (${cons.createDate || "최신"})</div>
+           <div class="lbl">🏦 ${cons.isPrefAdjusted ? "우선주 괴리율 환산 목표주가" : "증권사 애널리스트 컨센서스"} (${cons.createDate || "최신"})</div>
            <div class="val" style="color:#1D4ED8;">목표주가 ${cons.targetPrice.toLocaleString()}원 <span class="${adv.upsidePct >= 0 ? "up" : "down"}" style="font-size:12.5px;">(${adv.upsidePct >= 0 ? "+" : ""}${adv.upsidePct}%)</span></div>
-           <div style="font-size:11px; color:#475569; margin-top:2px;">투자의견 ${cons.recommMean} / 5.00 (${cons.recommLabel})</div>
+           <div style="font-size:11px; color:#475569; margin-top:2px;">투자의견 ${cons.recommMean} / 5.00 (${cons.recommLabel})${cons.isPrefAdjusted ? `<br>※ 본주 ${cons.commonName}(${cons.commonClose.toLocaleString()}원) 목표가 ${cons.rawCommonTarget.toLocaleString()}원 × 현재 괴리율(${cons.prefDiscountPct}%) 자동 환산` : ""}</div>
          </div>`
       : `<div style="font-size:11.5px; color:#64748B; margin-bottom:8px;">※ 증권사 목표주가 컨센서스가 없는 종목으로, 기술적 지표·수급·실적 근거로 주가 시나리오를 산출했습니다.</div>`;
 
