@@ -558,16 +558,19 @@
     if (state.selected) openHoldingModal(state.selected);
   });
 
-  function updateDetailHoldingUI() {
+  async function updateDetailHoldingUI() {
     const btn = document.getElementById("btnAddHolding");
     const card = document.getElementById("dMyHoldingCard");
+    const advSec = document.getElementById("dHoldingAdvisorSection");
     if (!state.selected) return;
-    const m = state.selected.meta;
+    const a = state.selected;
+    const m = a.meta;
     const h = state.holdings.find((x) => x.code === m.code);
     if (!h) {
       btn.textContent = "💼 보유";
       btn.classList.remove("btn-primary");
       card.style.display = "none";
+      advSec.style.display = "none";
       chart.myBuyPrice = null;
       chart.draw();
       return;
@@ -610,6 +613,181 @@
     document.getElementById("btnGoWatchTab").addEventListener("click", () => switchTab("watch"));
     chart.myBuyPrice = h.buyPrice;
     chart.draw();
+
+    // 보유종목 전용: 컨센서스 조회 후 물타기(-)/불타기(+) + 전망/주가예상 + 행동지침 렌더링
+    advSec.style.display = "block";
+    document.getElementById("dOutlookCard").innerHTML = `<div class="card-title">🔮 보유종목 전망 &amp; 주가 예상</div><div style="color:#64748B; font-size:12px;">증권사 목표주가·리포트 및 기술적 근거 분석 중...</div>`;
+    const consensus = await window.SwingEngine.fetchConsensusAndResearch(m.code);
+    if (!state.selected || state.selected.meta.code !== m.code) return;
+    const adv = window.SwingEngine.buildHoldingAdvisor(a, h, consensus);
+    renderHoldingAdvisor(adv, h);
+  }
+
+  function renderHoldingAdvisor(adv, h) {
+    // ----------------------------------------------------------------
+    // ① 단일 통합 카드: 손실(-)이면 💧 물타기 / 수익(+)이면 🔥 불타기 자동 전환
+    // ----------------------------------------------------------------
+    const addCard = document.getElementById("dAddStrategyCard");
+    addCard.className = "card " + (adv.isProfit ? "advisor-fire" : "advisor-water");
+    const modeTitle = adv.isProfit
+      ? `🔥 불타기 (피라미딩) 진단 · 수익 +${adv.retPct.toFixed(2)}%`
+      : `💧 물타기 (추가매수) 진단 · 손실 ${adv.retPct.toFixed(2)}%`;
+    const modeTag = adv.isProfit ? "불타기 시뮬레이터" : "물타기 시뮬레이터";
+    const defAddQty = Math.max(1, Math.round(h.qty * ((adv.recAddRatio || 50) / 100)));
+
+    addCard.innerHTML = `
+      <div class="card-title" style="margin-bottom:8px;">
+        <span style="color:${adv.isProfit ? "#C2410C" : "#1D4ED8"};">${modeTitle}</span>
+      </div>
+      <div class="verdict-banner verdict-${adv.verdict}">
+        <div style="font-weight:800; font-size:13px; margin-bottom:4px;">${adv.verdictTitle}</div>
+        <div>${adv.verdictSummary}</div>
+      </div>
+      <div style="font-size:11.5px; color:#334155; line-height:1.6; margin-bottom:6px;">
+        ${adv.modeEvidence.map((e) => `• ${e}`).join("<br>")}
+      </div>
+      <div class="sim-box">
+        <div class="row" style="justify-content:space-between; margin-bottom:7px;">
+          <b style="font-size:12.5px; color:#0F172A;">🧮 ${modeTag} (현재가 ${Math.round(adv.cur).toLocaleString()}원 기준)</b>
+        </div>
+        <div class="row" style="gap:5px; margin-bottom:7px;">
+          <button class="btn btn-sm" data-simratio="0.3" style="flex:1;">기존 30%</button>
+          <button class="btn btn-sm" data-simratio="0.5" style="flex:1;">기존 50%</button>
+          <button class="btn btn-sm" data-simratio="1.0" style="flex:1;">기존 100%</button>
+        </div>
+        <div class="row" style="gap:8px;">
+          <div class="field" style="flex:1; margin:0;">
+            <label>추가 매수 수량 (주)</label>
+            <input type="number" id="inpSimQty" value="${defAddQty}" min="1" step="1" />
+          </div>
+          <div class="field" style="flex:1; margin:0;">
+            <label>추가 매수 단가 (원)</label>
+            <input type="number" id="inpSimPrice" value="${Math.round(adv.cur)}" step="100" />
+          </div>
+        </div>
+        <div class="sim-res" id="dSimResult"></div>
+        <button class="btn btn-sm btn-primary btn-full" id="btnApplySim" style="margin-top:8px;">✅ 이 ${adv.isProfit ? "불타기" : "물타기"} 결과를 내 보유 평단에 바로 반영</button>
+      </div>
+    `;
+
+    function calcSim() {
+      const addQty = Math.max(0, Math.round(Number(document.getElementById("inpSimQty").value) || 0));
+      const addPrice = Math.max(1, Number(document.getElementById("inpSimPrice").value) || adv.cur);
+      const addCost = addQty * addPrice;
+      const newQty = h.qty + addQty;
+      const newAvg = newQty > 0 ? Math.round(((h.buyPrice * h.qty) + addCost) / newQty) : h.buyPrice;
+      const newRet = newAvg > 0 ? ((adv.cur / newAvg) - 1) * 100 : 0;
+      const oldNeedUp = adv.cur > 0 && h.buyPrice > adv.cur ? ((h.buyPrice / adv.cur) - 1) * 100 : 0;
+      const newNeedUp = adv.cur > 0 && newAvg > adv.cur ? ((newAvg / adv.cur) - 1) * 100 : 0;
+      const extraInfo = adv.isProfit
+        ? `🛡️ 불타기 후 <b>본절 방어선(새 평단): ${newAvg.toLocaleString()}원</b> (현재가 대비 ${newRet >= 0 ? "+" : ""}${newRet.toFixed(2)}% 여유)`
+        : `📈 원금 회복 필요 상승률: <b>+${oldNeedUp.toFixed(1)}% → +${newNeedUp.toFixed(1)}%</b>로 단축`;
+      document.getElementById("dSimResult").innerHTML = `
+        • 추가 투입금: <b>${Math.round(addCost).toLocaleString()}원</b> (${addQty.toLocaleString()}주) → 총 <b>${newQty.toLocaleString()}주</b><br>
+        • 예상 평단가: ${Math.round(h.buyPrice).toLocaleString()}원 → <b style="color:#2563EB;">${newAvg.toLocaleString()}원</b> (새 수익률 ${newRet >= 0 ? "+" : ""}${newRet.toFixed(2)}%)<br>
+        • ${extraInfo}
+      `;
+      return { newQty, newAvg };
+    }
+    calcSim();
+
+    addCard.querySelectorAll("[data-simratio]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const r = Number(b.dataset.simratio);
+        document.getElementById("inpSimQty").value = Math.max(1, Math.round(h.qty * r));
+        calcSim();
+      });
+    });
+    document.getElementById("inpSimQty").addEventListener("input", calcSim);
+    document.getElementById("inpSimPrice").addEventListener("input", calcSim);
+    document.getElementById("btnApplySim").addEventListener("click", () => {
+      const { newQty, newAvg } = calcSim();
+      if (newQty <= h.qty) return;
+      h.qty = newQty;
+      h.buyPrice = newAvg;
+      if (adv.isProfit && newAvg > h.stopLoss) h.stopLoss = newAvg; // 불타기 시 본절 스탑 자동 상향
+      lsSave(LS_KEYS.HOLD, state.holdings);
+      updateDetailHoldingUI();
+      renderWatchAndHoldings();
+      if (window.AndroidBridge && window.AndroidBridge.showToast) {
+        window.AndroidBridge.showToast(`반영 완료! 새 평단 ${newAvg.toLocaleString()}원 (${newQty.toLocaleString()}주)`);
+      }
+    });
+
+    // ----------------------------------------------------------------
+    // ② 보유종목 전망 & 주가 예상 시나리오 (확실한 데이터 근거)
+    // ----------------------------------------------------------------
+    const outCard = document.getElementById("dOutlookCard");
+    const sc = adv.scenarios;
+    const cons = adv.consensus;
+    const consHtml = cons && cons.targetPrice > 0
+      ? `<div class="plan-box" style="margin-bottom:8px; background:#F0F6FF; border-color:#BFDBFE;">
+           <div class="lbl">🏦 증권사 애널리스트 컨센서스 (${cons.createDate || "최신"})</div>
+           <div class="val" style="color:#1D4ED8;">목표주가 ${cons.targetPrice.toLocaleString()}원 <span class="${adv.upsidePct >= 0 ? "up" : "down"}" style="font-size:12.5px;">(${adv.upsidePct >= 0 ? "+" : ""}${adv.upsidePct}%)</span></div>
+           <div style="font-size:11px; color:#475569; margin-top:2px;">투자의견 ${cons.recommMean} / 5.00 (${cons.recommLabel})</div>
+         </div>`
+      : `<div style="font-size:11.5px; color:#64748B; margin-bottom:8px;">※ 증권사 목표주가 컨센서스가 없는 종목으로, 기술적 지표·수급·실적 근거로 주가 시나리오를 산출했습니다.</div>`;
+
+    const repHtml = cons && cons.researches && cons.researches.length
+      ? `<div style="margin-top:9px; border-top:1px solid #EEF2F7; padding-top:8px;">
+           <div style="font-size:11.5px; font-weight:800; color:#334155; margin-bottom:4px;">📑 최근 증권사 리포트</div>
+           ${cons.researches.slice(0, 3).map((r, idx) => `
+             <div class="news-item" data-repidx="${idx}" style="padding:6px 2px;">
+               <div class="news-tit" style="font-size:12px;">[${r.firm}] ${r.title}</div>
+               <div class="news-meta">${r.date}</div>
+             </div>`).join("")}
+         </div>`
+      : "";
+
+    outCard.innerHTML = `
+      <div class="card-title">
+        <span>🔮 보유종목 전망 &amp; 주가 예상</span>
+        <span class="idx-badge ${adv.outlookTone}" style="margin:0;">${adv.outlookLabel}</span>
+      </div>
+      ${consHtml}
+      <div class="scen-grid">
+        <div class="scen-box" style="border-color:#A7F3D0; background:#ECFDF5;">
+          <div class="lbl" style="color:#047857;">🟢 강세 상단</div>
+          <div class="val" style="color:#047857;">${sc.bullPrice.toLocaleString()}</div>
+          <div class="sub">+${sc.bullPct}% (고점·ATR)</div>
+        </div>
+        <div class="scen-box" style="border-color:#FDE68A; background:#FFFBEB;">
+          <div class="lbl" style="color:#B45309;">🟡 핵심 지지~저항</div>
+          <div class="val" style="color:#92400E; font-size:11.5px;">${sc.baseSupport.toLocaleString()}<br>~${sc.baseResist.toLocaleString()}</div>
+          <div class="sub">20일선·구름대</div>
+        </div>
+        <div class="scen-box" style="border-color:#FECACA; background:#FEF2F2;">
+          <div class="lbl" style="color:#B91C1C;">🔴 하방 방어선</div>
+          <div class="val" style="color:#B91C1C;">${sc.bearPrice.toLocaleString()}</div>
+          <div class="sub">${sc.bearPct}% (60일·2ATR)</div>
+        </div>
+      </div>
+      <div style="font-size:12px; color:#334155; line-height:1.65; margin-top:6px;">
+        <b style="color:#0F172A;">📌 전망 판단 팩트 근거:</b><br>
+        ${adv.outlookReasons.join("<br>")}
+      </div>
+      ${repHtml}
+    `;
+    if (cons && cons.researches) {
+      outCard.querySelectorAll("[data-repidx]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const r = cons.researches[Number(el.dataset.repidx)];
+          if (r && r.url) openExternal(r.url);
+        });
+      });
+    }
+
+    // ----------------------------------------------------------------
+    // ③ 현재 상태(- / +) 맞춤 행동 지침
+    // ----------------------------------------------------------------
+    const actCard = document.getElementById("dActionPlanCard");
+    const stepCls = adv.isProfit ? "profit" : "loss";
+    actCard.innerHTML = `
+      <div class="card-title">
+        <span>🧭 지금 해야 할 행동 지침 (${adv.isProfit ? "수익 +" + adv.retPct.toFixed(2) + "%" : "손실 " + adv.retPct.toFixed(2) + "%"})</span>
+      </div>
+      ${adv.actions.map((txt) => `<div class="action-step ${stepCls}">${txt}</div>`).join("")}
+    `;
   }
 
   function renderWatchAndHoldings() {

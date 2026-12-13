@@ -716,6 +716,76 @@ input:focus, select:focus {
   font-weight: 800;
 }
 
+/* 보유종목 전용: 물타기(-)/불타기(+) 단일 동적 카드 & 전망/행동지침 */
+.advisor-fire {
+  background: #FFF7ED !important;
+  border-color: #FDBA74 !important;
+}
+.advisor-water {
+  background: #EFF6FF !important;
+  border-color: #93C5FD !important;
+}
+
+.verdict-banner {
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.verdict-OK { background: #ECFDF5; border: 1px solid #6EE7B7; color: #065F46; }
+.verdict-CAUTION { background: #FFFBEB; border: 1px solid #FCD34D; color: #92400E; }
+.verdict-BLOCK { background: #FEF2F2; border: 1px solid #FCA5A5; color: #991B1B; }
+
+.sim-box {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 11px;
+  padding: 11px;
+  margin-top: 8px;
+}
+.sim-res {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 9px;
+  padding: 10px 11px;
+  margin-top: 8px;
+  font-size: 12.2px;
+  color: #1E293B;
+  line-height: 1.65;
+}
+
+.scen-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  margin: 9px 0;
+}
+.scen-box {
+  background: #F8FAFC;
+  border: 1px solid #EAEFF5;
+  border-radius: 10px;
+  padding: 9px 7px;
+  text-align: center;
+}
+.scen-box .lbl { font-size: 10.5px; font-weight: 700; color: #64748B; }
+.scen-box .val { font-size: 13px; font-weight: 800; margin-top: 3px; }
+.scen-box .sub { font-size: 10px; color: #64748B; margin-top: 2px; }
+
+.action-step {
+  background: #F8FAFC;
+  border-left: 3px solid #2563EB;
+  border-radius: 7px;
+  padding: 9px 11px;
+  margin-bottom: 7px;
+  font-size: 12.5px;
+  color: #1E293B;
+  line-height: 1.55;
+}
+.action-step:last-child { margin-bottom: 0; }
+.action-step.loss { border-left-color: #2563EB; background: #F8FAFF; }
+.action-step.profit { border-left-color: #E11D48; background: #FFF8F9; }
+
 /* 상세 지표 그리드 */
 .plan-grid {
   display: grid;
