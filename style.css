@@ -609,7 +609,109 @@ input:focus, select:focus {
   border-radius: 10px;
   border: 1px solid #E6ECF3;
   background: #FFFFFF;
-  touch-action: none;
+  touch-action: pan-y;
+}
+
+/* 차트 전체화면 모드 */
+.chart-card.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  margin: 0;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 10px 12px 10px;
+  background: #FFFFFF;
+}
+.chart-card.fullscreen #chartCanvas {
+  flex: 1;
+  height: auto !important;
+  min-height: 360px;
+}
+
+/* 주도 섹터 · 테마 칩 그리드 */
+.sector-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+}
+.sector-box {
+  background: #F8FAFC;
+  border: 1px solid #EAEFF5;
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+}
+.sector-box:active { background: #EFF6FF; border-color: #2563EB; }
+.sector-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1E293B;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sector-rate { font-size: 12px; font-weight: 800; flex-shrink: 0; }
+
+/* 즐겨찾기 별 버튼 & 보유 포트폴리오 진행바 */
+.star-btn {
+  background: transparent;
+  border: none;
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+  color: #CBD5E1;
+}
+.star-btn.on { color: #F59E0B; }
+
+.hold-card {
+  background: #FFFFFF;
+  border: 1px solid #EAEFF5;
+  border-radius: 13px;
+  padding: 12px 13px;
+  margin-bottom: 10px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+}
+.hold-bar-track {
+  height: 8px;
+  background: #EEF2F7;
+  border-radius: 5px;
+  overflow: hidden;
+  margin: 7px 0 4px 0;
+}
+.hold-bar-fill { height: 100%; border-radius: 5px; }
+
+/* 백테스트 요약 그리드 */
+.bt-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.bt-box {
+  background: #F8FAFC;
+  border: 1px solid #EAEFF5;
+  border-radius: 8px;
+  padding: 7px 5px;
+  text-align: center;
+}
+.bt-box .lbl { font-size: 10px; color: #64748B; font-weight: 600; }
+.bt-box .val { font-size: 13px; font-weight: 800; color: #0F172A; margin-top: 2px; }
+
+.ver-pill {
+  background: #EFF6FF;
+  color: #2563EB;
+  border: 1px solid #BFDBFE;
+  border-radius: 10px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 800;
 }
 
 /* 상세 지표 그리드 */
@@ -694,7 +796,7 @@ table.sup-tbl th {
   -webkit-backdrop-filter: blur(12px);
   border-top: 1px solid #E5E9F0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   z-index: 30;
   box-shadow: 0 -2px 12px rgba(15, 23, 42, 0.04);
 }

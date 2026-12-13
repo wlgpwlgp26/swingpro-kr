@@ -11,7 +11,13 @@
   const _ohlcvCache = new Map();
   const _supplyCache = new Map();
   const _fundCache = new Map();
-  const CACHE_TTL_MS = 20 * 60 * 1000;
+  const CACHE_TTL_MS = 10 * 60 * 1000;
+
+  function clearCache() {
+    _ohlcvCache.clear();
+    _supplyCache.clear();
+    _fundCache.clear();
+  }
 
   function decodeBase64Utf8(b64) {
     const bin = atob(b64);
@@ -329,6 +335,7 @@
 
   async function fetchTimeframeChart(code, tf) {
     let rows = null;
+    let prevDayClose = null;
     if (tf === "day") rows = await fetchOhlcv(code, 460, "day");
     else if (tf === "week") rows = await fetchOhlcv(code, 1200, "week");
     else if (tf === "month") rows = await fetchOhlcv(code, 2600, "month");
@@ -337,7 +344,32 @@
       rows = await fetchMinuteBars(code, mins);
     }
     if (!rows || !rows.length) return null;
-    return { rows, ind: computeIndicators(rows), timeframe: tf };
+    const ind = computeIndicators(rows);
+
+    // 분봉 전용: 당일 VWAP (거래량가중평균가) & 전일 종가 계산
+    if (tf.endsWith("m")) {
+      const vwap = new Array(rows.length).fill(null);
+      let curDay = "", cumPV = 0, cumV = 0;
+      const lastDay = rows[rows.length - 1].date.slice(0, 5);
+      for (let i = 0; i < rows.length; i++) {
+        const dPart = rows[i].date.slice(0, 5);
+        if (dPart !== curDay) {
+          if (curDay && dPart === lastDay && i > 0) prevDayClose = rows[i - 1].close;
+          curDay = dPart;
+          cumPV = 0;
+          cumV = 0;
+        }
+        const tp = (rows[i].high + rows[i].low + rows[i].close) / 3;
+        const v = Math.max(1, rows[i].volume);
+        cumPV += tp * v;
+        cumV += v;
+        vwap[i] = cumV > 0 ? cumPV / cumV : rows[i].close;
+      }
+      ind.vwap = vwap;
+      ind.prevDayClose = prevDayClose;
+    }
+
+    return { rows, ind, timeframe: tf };
   }
 
   async function fetchSupplyDemand(code) {
@@ -560,24 +592,40 @@
     }
     ind.bbMid = bbMid; ind.bbUpper = bbUpper; ind.bbLower = bbLower; ind.bbRank = bbRank;
 
-    // 일목균형표 (9, 26, 52)
+    // 일목균형표 (9, 26, 52) — 현재 구름대 + 미래 26봉 선행 구름대
     const h9 = rollingMax(high, 9), l9 = rollingMin(low, 9);
     const h26 = rollingMax(high, 26), l26 = rollingMin(low, 26);
     const h52 = rollingMax(high, 52), l52 = rollingMin(low, 52);
+    const spanARaw = new Array(n).fill(null);
+    const spanBRaw = new Array(n).fill(null);
+    for (let i = 0; i < n; i++) {
+      if (h9[i] !== null && h26[i] !== null && h52[i] !== null) {
+        const tenkan = (h9[i] + l9[i]) / 2;
+        const kijun = (h26[i] + l26[i]) / 2;
+        spanARaw[i] = (tenkan + kijun) / 2;
+        spanBRaw[i] = (h52[i] + l52[i]) / 2;
+      }
+    }
     const spanA = new Array(n).fill(null);
     const spanB = new Array(n).fill(null);
     const cloudTop = new Array(n).fill(null);
     for (let i = 0; i < n; i++) {
       const src = i - 26;
-      if (src >= 0 && h9[src] !== null && h26[src] !== null && h52[src] !== null) {
-        const tenkan = (h9[src] + l9[src]) / 2;
-        const kijun = (h26[src] + l26[src]) / 2;
-        spanA[i] = (tenkan + kijun) / 2;
-        spanB[i] = (h52[src] + l52[src]) / 2;
+      if (src >= 0 && spanARaw[src] !== null && spanBRaw[src] !== null) {
+        spanA[i] = spanARaw[src];
+        spanB[i] = spanBRaw[src];
         cloudTop[i] = Math.max(spanA[i], spanB[i]);
       }
     }
+    const futureSpanA = [];
+    const futureSpanB = [];
+    for (let f = 1; f <= 26; f++) {
+      const src = n - 26 + f - 1;
+      futureSpanA.push(src >= 0 && src < n ? spanARaw[src] : null);
+      futureSpanB.push(src >= 0 && src < n ? spanBRaw[src] : null);
+    }
     ind.spanA = spanA; ind.spanB = spanB; ind.cloudTop = cloudTop;
+    ind.futureSpanA = futureSpanA; ind.futureSpanB = futureSpanB;
 
     // RSI (14, Wilder)
     const rsi = new Array(n).fill(null);
@@ -1074,9 +1122,165 @@
     }
   }
 
+  async function fetchStockNews(code, pageSize = 5) {
+    try {
+      const clusters = JSON.parse(
+        await nativeHttpGet(`https://m.stock.naver.com/api/news/stock/${encodeURIComponent(code)}?pageSize=${pageSize}&page=1`)
+      );
+      if (!Array.isArray(clusters)) return [];
+      const out = [];
+      for (const cl of clusters) {
+        const arr = Array.isArray(cl.items) ? cl.items : [cl];
+        for (const it of arr) {
+          if (!it || !it.title) continue;
+          const dt = String(it.datetime || "");
+          const timeStr = dt.length >= 12 ? `${dt.slice(4, 6)}/${dt.slice(6, 8)} ${dt.slice(8, 10)}:${dt.slice(10, 12)}` : "";
+          out.push({
+            title: it.title,
+            office: it.officeName || "",
+            time: timeStr,
+            summary: (it.body || "").trim(),
+            url: it.officeId && it.articleId
+              ? `https://n.news.naver.com/mnews/article/${it.officeId}/${it.articleId}`
+              : `https://m.stock.naver.com/domestic/stock/${code}/news`
+          });
+          if (out.length >= pageSize) return out;
+        }
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function fetchLeadingSectors() {
+    const parseGroups = (raw, kind) => {
+      try {
+        const d = JSON.parse(raw);
+        return (d.groups || []).slice(0, 6).map((g) => ({
+          no: g.no,
+          name: g.name,
+          changeRate: parseNum(g.changeRate),
+          riseCount: Number(g.riseCount) || 0,
+          fallCount: Number(g.fallCount) || 0,
+          totalCount: Number(g.totalCount) || 0,
+          url: kind === "industry"
+            ? `https://m.stock.naver.com/domestic/capitalization/industry/${g.no}`
+            : `https://m.stock.naver.com/domestic/capitalization/theme/${g.no}`
+        }));
+      } catch (_) {
+        return [];
+      }
+    };
+    const [indRaw, thmRaw] = await Promise.all([
+      nativeHttpGet("https://m.stock.naver.com/api/stocks/industry?page=1&pageSize=6").catch(() => "{}"),
+      nativeHttpGet("https://m.stock.naver.com/api/stocks/theme?page=1&pageSize=6").catch(() => "{}")
+    ]);
+    return {
+      industries: parseGroups(indRaw, "industry"),
+      themes: parseGroups(thmRaw, "theme")
+    };
+  }
+
+  /**
+   * 최근 1년(약 250거래일) 스윙 전략 간편 백테스트
+   * - 진입: 정배열 돌파형(20일고점+거래량 1.5x) 또는 상승추세 눌림목형(20일선 지지 양봉)
+   * - 청산: 손절 -6%, 1차/목표 익절 +12% (손익비 1:2), 또는 15거래일 보유/20일선 이탈 청산
+   */
+  function runSwingBacktest(rows, ind) {
+    const n = rows.length;
+    if (!rows || n < 70 || !ind) {
+      return { trades: [], totalTrades: 0, wins: 0, winRate: 0, avgReturnPct: 0, cumReturnPct: 0 };
+    }
+    const startIdx = Math.max(60, n - 250);
+    const trades = [];
+    let pos = null;
+
+    for (let i = startIdx; i < n; i++) {
+      const r = rows[i];
+      const ma5 = ind.ma5[i], ma20 = ind.ma20[i], ma60 = ind.ma60[i];
+      const rsi = ind.rsi14[i] ?? 50;
+      const vr = ind.volRatio20[i] ?? 1;
+
+      if (pos) {
+        const stopP = pos.entryPrice * 0.94;   // -6% 손절
+        const targetP = pos.entryPrice * 1.12; // +12% 익절 (1:2)
+        const holdDays = i - pos.entryIdx;
+        let exitPrice = null, reason = "";
+
+        if (r.low <= stopP) {
+          exitPrice = stopP;
+          reason = "손절(-6%)";
+        } else if (r.high >= targetP) {
+          exitPrice = targetP;
+          reason = "목표익절(+12%)";
+        } else if (ma20 && r.close < ma20 * 0.985 && holdDays >= 3) {
+          exitPrice = r.close;
+          reason = "20일선 이탈";
+        } else if (holdDays >= 15 || i === n - 1) {
+          exitPrice = r.close;
+          reason = i === n - 1 ? "보유중(현재)" : "기간만료(15일)";
+        }
+
+        if (exitPrice !== null) {
+          const retPct = Math.round(((exitPrice / pos.entryPrice) - 1) * 1000) / 10;
+          trades.push({
+            entryIdx: pos.entryIdx,
+            exitIdx: i,
+            entryDate: rows[pos.entryIdx].date,
+            exitDate: r.date,
+            entryPrice: pos.entryPrice,
+            exitPrice,
+            returnPct: retPct,
+            reason,
+            type: pos.type
+          });
+          pos = null;
+        }
+        continue;
+      }
+
+      if (i >= n - 3 || !ma5 || !ma20 || !ma60) continue;
+
+      // 직전 20일 고점
+      let prevHi20 = 0;
+      for (let k = Math.max(0, i - 20); k < i; k++) if (rows[k].high > prevHi20) prevHi20 = rows[k].high;
+
+      const isBreakout = r.close >= prevHi20 * 0.99 && r.close > r.open && vr >= 1.5 && r.close > ma20 && ma20 >= ma60 && rsi <= 74;
+      const nearMa20 = Math.abs(r.low - ma20) / ma20 <= 0.025 && r.close > ma20 && r.close > r.open;
+      const isPullback = ma5 > ma20 && ma20 > ma60 && nearMa20 && rsi >= 42 && rsi <= 62 && vr >= 0.7 && vr <= 1.8;
+
+      if (isBreakout || isPullback) {
+        pos = {
+          entryIdx: i,
+          entryPrice: r.close,
+          type: isBreakout ? "돌파" : "눌림목"
+        };
+      }
+    }
+
+    const total = trades.length;
+    const wins = trades.filter((t) => t.returnPct > 0).length;
+    const avgRet = total ? Math.round((trades.reduce((s, t) => s + t.returnPct, 0) / total) * 10) / 10 : 0;
+    let eq = 1.0;
+    for (const t of trades) eq *= (1 + t.returnPct / 100);
+    const cumRet = Math.round((eq - 1) * 1000) / 10;
+
+    return {
+      trades,
+      totalTrades: total,
+      wins,
+      winRate: total ? Math.round((wins / total) * 100) : 0,
+      avgReturnPct: avgRet,
+      cumReturnPct: cumRet
+    };
+  }
+
   window.SwingEngine = {
+    clearCache,
     fetchStockUniverse,
     searchSingleStock,
+    fetchBasicMeta,
     fetchOhlcv,
     fetchTimeframeChart,
     fetchFuturesRealtime,
@@ -1084,6 +1288,9 @@
     fetchAskingPrice,
     fetchGlobalMacro,
     fetchMarketNews,
+    fetchStockNews,
+    fetchLeadingSectors,
+    runSwingBacktest,
     computeIndicators,
     fetchSupplyDemand,
     fetchFundamentals,

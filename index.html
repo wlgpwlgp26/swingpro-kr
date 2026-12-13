@@ -4,13 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>집사러가자</title>
-  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
 <body>
-  <!-- 상단 문구 제거: 깔끔한 초슬림 새로고침 바 -->
+  <!-- 깔끔한 초슬림 상단 바 (기준일 · 버전 · 장중 강제 새로고침) -->
   <header class="app-header" style="padding:8px 14px; justify-content:space-between;">
-    <span id="hdrDateText" style="font-size:12px; font-weight:700; color:#64748B;">실시간 국내 스윙 분석</span>
-    <button class="btn btn-sm" id="btnRefreshIdx">지수·선물 새로고침 ↻</button>
+    <div class="row" style="gap:6px;">
+      <span id="hdrDateText" style="font-size:12px; font-weight:700; color:#475569;">실시간 국내 스윙</span>
+      <span class="ver-pill">v10.0</span>
+    </div>
+    <button class="btn btn-sm" id="btnRefreshIdx">실시간 새로고침 ↻</button>
   </header>
 
   <!-- TAB 1: 시장·스캔 -->
@@ -18,7 +21,7 @@
     <div class="card">
       <div class="card-title">
         <span>🚦 코스피 · 코스닥 · 코스피200 선물</span>
-        <span style="font-size:11px; color:#64748B; font-weight:600;">터치 시 거래원·수급</span>
+        <span style="font-size:11px; color:#64748B; font-weight:600;">터치 시 수급·거래원</span>
       </div>
       <div class="idx-grid">
         <div class="idx-box" id="cardKospi" data-sym="KOSPI" data-label="코스피 (KOSPI)">
@@ -40,7 +43,21 @@
       <div id="marketAdvice" class="idx-meta" style="margin-top:8px; white-space:normal;"></div>
     </div>
 
-    <!-- 글로벌 핵심 지표(환율·미증시) + 실시간 증시 핵심 뉴스 -->
+    <!-- 오늘의 주도 섹터 / 테마 TOP 6 -->
+    <div class="card">
+      <div class="card-title">
+        <span>🔥 오늘의 주도 섹터 · 테마</span>
+        <div class="row" style="gap:4px;">
+          <button class="news-tab active" data-sectab="industry" style="padding:3px 9px; font-size:11px;">주도 업종</button>
+          <button class="news-tab" data-sectab="theme" style="padding:3px 9px; font-size:11px;">주도 테마</button>
+        </div>
+      </div>
+      <div class="sector-grid" id="sectorGridBox">
+        <div style="grid-column:1/-1; color:#64748B; font-size:12px;">주도 섹터를 불러오는 중...</div>
+      </div>
+    </div>
+
+    <!-- 글로벌 핵심 지표(환율·미증시·반도체) + 실시간 증시 핵심 뉴스 -->
     <div class="card">
       <div class="card-title">
         <span>📰 증시 핵심 뉴스 · 글로벌 지표</span>
@@ -69,7 +86,10 @@
     </div>
 
     <div class="card">
-      <div class="card-title">⚡ 스윙 종목 자동 스캔</div>
+      <div class="card-title">
+        <span>⚡ 스윙 종목 자동 스캔</span>
+        <span id="lastScanMeta" style="font-size:11px; color:#64748B; font-weight:600;"></span>
+      </div>
       <div class="form-grid">
         <div class="field">
           <label>대상 시장</label>
@@ -111,7 +131,7 @@
     </div>
   </section>
 
-  <!-- TAB 2: 추천종목 + 전문가 기법 필터 (? 클릭 설명) -->
+  <!-- TAB 2: 추천종목 + 전문가 기법 필터 -->
   <section id="page-list" class="page">
     <div class="card">
       <div class="card-title">
@@ -195,10 +215,38 @@
     </div>
   </section>
 
-  <!-- TAB 3: 차트 · 상세 진단 · 포지션 계산기 -->
+  <!-- TAB 3: ⭐ 관심종목 & 💼 내 보유 스윙 추적 -->
+  <section id="page-watch" class="page">
+    <div class="card">
+      <div class="card-title">
+        <span>💼 내 보유 스윙 종목 (손절·목표 추적)</span>
+        <button class="btn btn-sm btn-primary" id="btnRefreshHoldings">현재가 갱신 ↻</button>
+      </div>
+      <div id="holdingsSummary" style="font-size:12px; color:#475569; margin-bottom:8px;"></div>
+      <div id="holdingsContainer">
+        <div class="empty-box" style="padding:20px 10px;">
+          등록된 보유 종목이 없습니다.<br>종목 상세 화면에서 <b>[💼 보유등록]</b>을 눌러 매수가를 기록해 보세요.
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>⭐ 내 관심종목 (즐겨찾기)</span>
+        <span id="watchCountLbl" style="font-size:11.5px; color:#64748B; font-weight:600;">0종목</span>
+      </div>
+      <div id="watchlistContainer">
+        <div class="empty-box" style="padding:20px 10px;">
+          추천 리스트나 종목 상세에서 <b>☆ 별표</b>를 누르면 이곳에 영구 저장됩니다.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: 📈 차트 · 상세 진단 · 백테스트 · 종목뉴스 -->
   <section id="page-detail" class="page">
     <div id="detailEmpty" class="empty-box">
-      [추천종목] 탭에서 종목을 터치하거나<br>[시장·스캔]에서 종목을 검색해 주세요.
+      [추천종목]이나 [관심·보유] 탭에서 종목을 터치하거나<br>[시장·스캔]에서 종목을 검색해 주세요.
     </div>
 
     <div id="detailContent" style="display:none;">
@@ -211,13 +259,17 @@
               <div class="sc-code" id="dMeta">-</div>
             </div>
           </div>
-          <button class="btn btn-sm" id="btnOpenNaver">네이버금융 ↗</button>
+          <div class="row" style="gap:4px;">
+            <button class="star-btn" id="btnDetailStar" title="관심종목 저장">☆</button>
+            <button class="btn btn-sm" id="btnAddHolding">💼 보유</button>
+            <button class="btn btn-sm" id="btnOpenNaver">네이버↗</button>
+          </div>
         </div>
         <div id="dBadges" class="sc-meta" style="margin-top:6px;"></div>
       </div>
 
-      <!-- 인터랙티브 캔들차트 (MTS 봉주기 + 분봉 드롭다운 + 피보나치 + ? 원리 설명) -->
-      <div class="card">
+      <!-- 인터랙티브 캔들차트 (전체화면 · 미래구름 · VWAP · 백테스트 화살표 · 피보나치) -->
+      <div class="card chart-card" id="chartCardBox">
         <div class="tf-bar">
           <div class="tf-group">
             <button class="tf-btn active" data-tf="day">일</button>
@@ -228,7 +280,8 @@
           <div style="flex:1;"></div>
           <button class="btn btn-sm" id="btnZoomIn" title="확대">＋</button>
           <button class="btn btn-sm" id="btnZoomOut" title="축소">－</button>
-          <button class="btn btn-sm btn-toggle" id="btnCrossMode" title="십자선 조회">✚ 십자선</button>
+          <button class="btn btn-sm btn-toggle" id="btnCrossMode" title="십자선 조회">✚</button>
+          <button class="btn btn-sm" id="btnFullscreen" title="전체화면">⛶</button>
           <button class="btn btn-sm" id="btnChartReset" title="초기화">↺</button>
 
           <div class="min-dropdown" id="minDropdown">
@@ -248,16 +301,17 @@
           <span class="ind-chip active" id="chipCloud"><button class="chip-lbl" id="togCloud">일목구름</button><button class="chip-q" data-guide="cloud">?</button></span>
           <span class="ind-chip active" id="chipLvl"><button class="chip-lbl" id="togLvl">타점선</button><button class="chip-q" data-guide="chart_levels">?</button></span>
           <span class="ind-chip" id="chipFibo"><button class="chip-lbl" id="togFibo">피보나치</button><button class="chip-q" data-guide="chart_fibo">?</button></span>
+          <span class="ind-chip" id="chipBt"><button class="chip-lbl" id="togBt">백테스트</button><button class="chip-q" data-guide="chart_backtest">?</button></span>
           <span class="ind-chip active" id="chipRsi"><button class="chip-lbl" id="togRsi">RSI</button><button class="chip-q" data-guide="chart_rsi">?</button></span>
           <span class="ind-chip" id="chipMacd"><button class="chip-lbl" id="togMacd">MACD</button><button class="chip-q" data-guide="chart_macd">?</button></span>
         </div>
-        <div class="hud-bar" id="chartHud">좌우 드래그: 이동 · 봉 터치/십자선: 고가·저가·라인 가격 표시</div>
+        <div class="hud-bar" id="chartHud">가로 드래그: 차트이동 · 세로: 페이지 스크롤 · 봉 터치: 시고저종·라인가격</div>
         <canvas id="chartCanvas"></canvas>
       </div>
 
       <!-- 매매 계획 & 포지션 사이징 계산기 -->
       <div class="card">
-        <div class="card-title">🎯 자동 매매 계획 (손익비 1:2 / 1:3) & 포지션 계산기</div>
+        <div class="card-title">🎯 자동 매매 계획 (손익비 1:2 / 1:3) &amp; 포지션 계산기</div>
         <div class="plan-grid">
           <div class="plan-box"><div class="lbl">기준 진입가</div><div class="val" id="dEntry" style="color:#B45309;">-</div></div>
           <div class="plan-box"><div class="lbl">손절가 (리스크)</div><div class="val" id="dStop" style="color:#E11D48;">-</div></div>
@@ -276,6 +330,25 @@
           </div>
         </div>
         <div class="pos-result" id="dPosCalc">-</div>
+      </div>
+
+      <!-- 🔬 1년 스윙 전략 간편 백테스트 -->
+      <div class="card">
+        <div class="card-title">
+          <span>🔬 1년 스윙 전략 간편 백테스트</span>
+          <button class="help-btn" data-guide="chart_backtest">?</button>
+        </div>
+        <div class="bt-grid" id="dBtStats"></div>
+        <div id="dBtList" style="font-size:11.5px; color:#475569;"></div>
+      </div>
+
+      <!-- 📰 이 종목 실시간 뉴스 (재료 확인) -->
+      <div class="card">
+        <div class="card-title">
+          <span>📰 이 종목 최신 뉴스 (재료 확인)</span>
+          <span style="font-size:11px; color:#64748B; font-weight:600;">터치 시 원문</span>
+        </div>
+        <div id="dStockNewsBox" style="font-size:12px; color:#64748B;">종목 뉴스를 불러오는 중...</div>
       </div>
 
       <!-- 5대 영역 점수 -->
@@ -299,7 +372,7 @@
 
       <div class="card">
         <div class="card-title">
-          <span>🏛️ 실시간 호가 잔량 & 거래원(창구)</span>
+          <span>🏛️ 실시간 호가 잔량 &amp; 거래원(창구)</span>
           <button class="help-btn" data-guide="broker_guide" title="거래원 보는 법">?</button>
         </div>
         <div id="dOrderBookArea" style="font-size:12px; color:#475569; margin-bottom:8px;">호가 잔량 불러오는 중...</div>
@@ -308,7 +381,7 @@
 
       <!-- 전문가 핵심 진단 & 미너비니 체크리스트 -->
       <div class="card">
-        <div class="card-title">💡 전문가 기법 진단 & 분기 실적</div>
+        <div class="card-title">💡 전문가 기법 진단 &amp; 분기 실적</div>
         <div id="dExpertMeta" style="font-size:12px; color:#334155; margin-bottom:8px; line-height:1.65;"></div>
         <div id="dPosReasons" style="font-size:12px; color:#047857; font-weight:600; line-height:1.65;"></div>
         <div id="dCautReasons" style="font-size:12px; color:#B45309; font-weight:600; line-height:1.65; margin-top:6px;"></div>
@@ -324,24 +397,38 @@
     </div>
   </section>
 
-  <!-- TAB 4: 기법 가이드 -->
+  <!-- TAB 5: 📖 기법 가이드 & 앱 정보 -->
   <section id="page-guide" class="page">
     <div class="card" style="padding:12px 14px;">
-      <div style="font-size:14px; color:#0F172A; font-weight:800;">📖 전문가 스윙 기법 원리 백과</div>
+      <div style="font-size:14px; color:#0F172A; font-weight:800;">📖 전문가 스윙 기법 · 차트 원리 백과</div>
       <div style="font-size:12px; color:#64748B; margin-top:3px;">항목을 터치하면 창시자, 핵심 원리, 판정 기준, 실전 매매 팁이 펼쳐집니다.</div>
     </div>
     <div id="guideListContainer"></div>
+
+    <div class="card" style="margin-top:12px;">
+      <div class="card-title">
+        <span>⚙️ 앱 정보 · 자동 업데이트</span>
+        <span class="ver-pill">v10.0</span>
+      </div>
+      <div style="font-size:12px; color:#475569; margin-bottom:10px; line-height:1.6;">
+        • GitHub 자동 업데이트 연동됨 (재설치 없이 최신 기능 반영)<br>
+        • 스캔 결과 · 관심종목 · 보유종목 · 투자금 설정 자동 저장<br>
+        • <b>증권사 API 확장 안내:</b> 실시간 창구 거래원 상위 5곳이나 자동주문이 필요해지면 추후 한국투자증권(KIS Developers) 무료 Open API 키 연동 기능을 추가할 수 있습니다.
+      </div>
+      <button class="btn btn-primary btn-full" id="btnForceUpdate">🔄 최신 버전 강제 새로고침</button>
+    </div>
   </section>
 
-  <!-- 하단 내비게이션 -->
+  <!-- 하단 5탭 내비게이션 -->
   <nav class="bottom-nav">
     <button class="nav-btn active" data-tab="home"><span class="ico">🏠</span>시장·스캔</button>
     <button class="nav-btn" data-tab="list"><span class="ico">📊</span>추천종목</button>
+    <button class="nav-btn" data-tab="watch"><span class="ico">⭐</span>관심·보유</button>
     <button class="nav-btn" data-tab="detail"><span class="ico">📈</span>차트·진단</button>
-    <button class="nav-btn" data-tab="guide"><span class="ico">📖</span>기법가이드</button>
+    <button class="nav-btn" data-tab="guide"><span class="ico">📖</span>가이드</button>
   </nav>
 
-  <!-- 전문가 기법 원리 팝업 모달 -->
+  <!-- 공용 팝업 모달 (기법 원리 / 지수 수급 / 보유종목 등록) -->
   <div class="modal-backdrop" id="guideModal">
     <div class="modal-box">
       <div class="modal-head">
@@ -352,9 +439,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=9"></script>
-  <script src="engine.js?v=9"></script>
-  <script src="chart.js?v=9"></script>
-  <script src="app.js?v=9"></script>
+  <script src="guides.js?v=10"></script>
+  <script src="engine.js?v=10"></script>
+  <script src="chart.js?v=10"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

@@ -1,10 +1,10 @@
 /**
- * 집사러가자 — MTS급 인터랙티브 캔들차트 (화이트 프리미엄)
- * - 우측 Y축 현재가(등락률)·거래량·RSI/MACD 오각형 리본 태그 표시
- * - 화면 내 최고가 / 최저가 자동 라벨 (↑ 고가 / ↓ 저가)
- * - 한 손가락 좌우 드래그(Pan) + 두 손가락 핀치 줌 / +/- 버튼 확대·축소
- * - 탭 또는 [십자선] 모드: 해당 봉 시·고·저·종 플로팅 카드 + 가로선 위치의 정확한 가격 우측 축 표시
- * - 피보나치 되돌림 (0% / 23.6% / 38.2% / 50% / 61.8% / 78.6% / 100%)
+ * 집사러가자 — MTS급 인터랙티브 캔들차트 v10 (화이트 프리미엄)
+ * - 가로=차트 좌우 이동 / 세로=페이지 스크롤 자동 분리 (터치 충돌 해결!)
+ * - 일목균형표 미래 26봉 선행 구름대 표시
+ * - 분봉 전용 당일 VWAP (거래량가중평균가) + 전일 종가선 자동 표시
+ * - 1년 스윙 백테스트 매수(▲) / 청산(▼) 타점 화살표 표시
+ * - 우측 Y축 현재가·거래량·RSI/MACD 리본 태그 + 터치 십자선 가로선 가격 태그 + 피보나치 되돌림
  */
 
 (function () {
@@ -19,10 +19,10 @@
       this.tradePlan = null;
       this.meta = null;
       this.timeframe = "day";
+      this.backtestTrades = [];
 
-      // 뷰 윈도우 (오른쪽 끝으로부터 오프셋 + 화면에 표시할 봉 개수)
       this.visibleCount = 75;
-      this.rightOffset = 0; // 0 = 가장 최신 봉이 오른쪽 끝
+      this.rightOffset = 0;
 
       // 오버레이 옵션
       this.oscMode = "RSI";
@@ -31,6 +31,7 @@
       this.showCloud = true;
       this.showLevels = true;
       this.showFibo = false;
+      this.showBacktest = false;
 
       // 십자선 & 제스처 상태
       this.crosshairMode = false;
@@ -38,7 +39,9 @@
       this.crossY = -1;
       this._dragging = false;
       this._moved = false;
+      this._gestureAxis = null; // "x" | "y" | null
       this._dragStartX = 0;
+      this._dragStartY = 0;
       this._dragOrigOffset = 0;
       this._pinchStartDist = 0;
       this._pinchOrigCount = 75;
@@ -47,13 +50,14 @@
       this._bindEvents();
     }
 
-    setData({ rows, ind, tradePlan, meta, timeframe }) {
+    setData({ rows, ind, tradePlan, meta, timeframe, backtestTrades }) {
       this.rows = rows || [];
       this.ind = ind || null;
       this.tradePlan = tradePlan || null;
       this.meta = meta || null;
       this.timeframe = timeframe || "day";
-      this.visibleCount = Math.min(Math.max(35, this.rows.length), 75);
+      if (backtestTrades !== undefined) this.backtestTrades = backtestTrades || [];
+      this.visibleCount = Math.min(Math.max(30, this.rows.length), Math.max(35, Math.min(120, this.visibleCount || 75)));
       this.rightOffset = 0;
       this.crossIdx = -1;
       this.crossY = -1;
@@ -100,10 +104,10 @@
       const rect = this.canvas.getBoundingClientRect();
       const x = clientX - rect.left;
       const y = clientY - rect.top;
-      const { plotLeft, plotW, start, count } = this._layout;
+      const { plotLeft, plotW, start, end, totalSlots } = this._layout;
       const clampedX = Math.max(plotLeft, Math.min(plotLeft + plotW, x));
       const rel = (clampedX - plotLeft) / plotW;
-      const idx = Math.max(start, Math.min(start + count - 1, start + Math.floor(rel * count)));
+      const idx = Math.max(start, Math.min(end, start + Math.floor(rel * totalSlots)));
       this.crossIdx = idx;
       this.crossY = y;
       this.draw();
@@ -116,6 +120,7 @@
         if (!this.rows.length) return;
         if (e.touches.length === 2) {
           this._dragging = false;
+          this._gestureAxis = "pinch";
           const dx = e.touches[0].clientX - e.touches[1].clientX;
           const dy = e.touches[0].clientY - e.touches[1].clientY;
           this._pinchStartDist = Math.hypot(dx, dy);
@@ -125,11 +130,13 @@
         if (e.touches.length === 1) {
           const t = e.touches[0];
           this._moved = false;
+          this._gestureAxis = null;
+          this._dragStartX = t.clientX;
+          this._dragStartY = t.clientY;
           if (this.crosshairMode) {
             this._updateCrosshairAt(t.clientX, t.clientY);
           } else {
             this._dragging = true;
-            this._dragStartX = t.clientX;
             this._dragOrigOffset = this.rightOffset;
           }
         }
@@ -153,17 +160,26 @@
           if (this.crosshairMode) {
             e.preventDefault();
             this._updateCrosshairAt(t.clientX, t.clientY);
-          } else if (this._dragging && this._layout) {
+            return;
+          }
+          if (this._dragging && this._layout) {
             const dx = t.clientX - this._dragStartX;
-            if (Math.abs(dx) > 4) this._moved = true;
-            if (this._moved) {
+            const dy = t.clientY - this._dragStartY;
+            // 방향 잠금: 가로 이동이면 차트 팬, 세로 이동이면 페이지 스크롤 허용!
+            if (!this._gestureAxis && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+              this._gestureAxis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+            }
+            if (this._gestureAxis === "x") {
+              this._moved = true;
               e.preventDefault();
-              const barsPerPx = this.visibleCount / Math.max(1, this._layout.plotW);
+              const barsPerPx = this._layout.totalSlots / Math.max(1, this._layout.plotW);
               this.rightOffset = this._dragOrigOffset + Math.round(dx * barsPerPx);
               this._clampOffset();
               this.crossIdx = -1;
               this.crossY = -1;
               this.draw();
+            } else if (this._gestureAxis === "y") {
+              this._moved = true; // 세로 스크롤 중에는 탭 십자선 미발동
             }
           }
         }
@@ -171,15 +187,15 @@
 
       c.addEventListener("touchend", (e) => {
         if (!this.crosshairMode && this._dragging && !this._moved && e.changedTouches.length === 1) {
-          // 짧게 탭하면 해당 봉의 고가/저가/가로선 가격 즉시 표시!
           const t = e.changedTouches[0];
           this._updateCrosshairAt(t.clientX, t.clientY);
         }
         this._dragging = false;
+        this._gestureAxis = null;
         this._pinchStartDist = 0;
       });
 
-      // PC 마우스 지원 (드래그 팬 + 클릭 십자선 + 휠 줌)
+      // PC 마우스 지원
       c.addEventListener("mousedown", (e) => {
         if (!this.rows.length) return;
         this._moved = false;
@@ -198,7 +214,7 @@
         } else if (this._dragging && this._layout) {
           const dx = e.clientX - this._dragStartX;
           if (Math.abs(dx) > 3) this._moved = true;
-          const barsPerPx = this.visibleCount / Math.max(1, this._layout.plotW);
+          const barsPerPx = this._layout.totalSlots / Math.max(1, this._layout.plotW);
           this.rightOffset = this._dragOrigOffset + Math.round(dx * barsPerPx);
           this._clampOffset();
           this.draw();
@@ -256,7 +272,7 @@
       const canvas = this.canvas;
       const dpr = Math.min(window.devicePixelRatio || 1, 3);
       const cssW = canvas.clientWidth || 340;
-      const cssH = canvas.clientHeight || 400;
+      const cssH = canvas.clientHeight || 410;
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cssH * dpr);
       const ctx = canvas.getContext("2d");
@@ -282,6 +298,11 @@
       const start = Math.max(0, end - count + 1);
       const actualCount = end - start + 1;
 
+      // 일목 미래 구름대 표시 여백 (최신 끝이고 일목 구름 ON일 때 우측 12봉 미래 구름 표시)
+      const futureBars = (this.rightOffset === 0 && this.showCloud && ind.futureSpanA && ind.futureSpanA.length)
+        ? Math.min(14, Math.max(6, Math.round(actualCount * 0.14))) : 0;
+      const totalSlots = actualCount + futureBars;
+
       const padL = 6, padR = 66, padT = 18, padB = 20;
       const plotW = cssW - padL - padR;
       const totalH = cssH - padT - padB;
@@ -291,10 +312,9 @@
       const oscTop = volTop + volH + 12;
       const oscH = totalH - priceH - volH - 22;
 
-      this._layout = { plotLeft: padL, plotW, padT, priceH, volTop, volH, oscTop, oscH, start, end, count: actualCount };
-      const xOf = (idx) => padL + ((idx - start + 0.5) / actualCount) * plotW;
+      this._layout = { plotLeft: padL, plotW, padT, priceH, volTop, volH, oscTop, oscH, start, end, count: actualCount, totalSlots };
+      const xOf = (idx) => padL + ((idx - start + 0.5) / totalSlots) * plotW;
 
-      // 화면 내 최고/최저가 및 Y 범위
       let yMin = Infinity, yMax = -Infinity;
       let visHi = -Infinity, visHiIdx = start;
       let visLo = Infinity, visLoIdx = start;
@@ -337,24 +357,37 @@
         ctx.fillText(Math.round(val).toLocaleString(), padL + plotW + 6, y + 3);
       }
 
-      // 1) 일목균형표 구름대
+      // 1) 일목균형표 구름대 (현재 + 미래 26봉 선행 구름대!)
       if (this.showCloud) {
-        for (let i = start + 1; i <= end; i++) {
-          const a0 = ind.spanA[i - 1], b0 = ind.spanB[i - 1];
-          const a1 = ind.spanA[i], b1 = ind.spanB[i];
-          if (a0 == null || b0 == null || a1 == null || b1 == null) continue;
-          ctx.fillStyle = a1 >= b1 ? "rgba(16,185,129,0.13)" : "rgba(225,29,72,0.10)";
+        const drawCloudSeg = (x0, a0, b0, x1, a1, b1, isFuture) => {
+          if (a0 == null || b0 == null || a1 == null || b1 == null) return;
+          const up = a1 >= b1;
+          ctx.fillStyle = up
+            ? (isFuture ? "rgba(16,185,129,0.18)" : "rgba(16,185,129,0.13)")
+            : (isFuture ? "rgba(225,29,72,0.14)" : "rgba(225,29,72,0.10)");
           ctx.beginPath();
-          ctx.moveTo(xOf(i - 1), yPrice(a0));
-          ctx.lineTo(xOf(i), yPrice(a1));
-          ctx.lineTo(xOf(i), yPrice(b1));
-          ctx.lineTo(xOf(i - 1), yPrice(b0));
+          ctx.moveTo(x0, yPrice(a0));
+          ctx.lineTo(x1, yPrice(a1));
+          ctx.lineTo(x1, yPrice(b1));
+          ctx.lineTo(x0, yPrice(b0));
           ctx.closePath();
           ctx.fill();
+        };
+        for (let i = start + 1; i <= end; i++) {
+          drawCloudSeg(xOf(i - 1), ind.spanA[i - 1], ind.spanB[i - 1], xOf(i), ind.spanA[i], ind.spanB[i], false);
+        }
+        if (futureBars > 0) {
+          let prevX = xOf(end), prevA = ind.spanA[end], prevB = ind.spanB[end];
+          for (let f = 0; f < futureBars; f++) {
+            const curX = xOf(end + 1 + f);
+            const curA = ind.futureSpanA[f], curB = ind.futureSpanB[f];
+            drawCloudSeg(prevX, prevA, prevB, curX, curA, curB, true);
+            prevX = curX; prevA = curA; prevB = curB;
+          }
         }
       }
 
-      // 2) 피보나치 되돌림 (화면 내 최고점 ~ 최저점 자동 계산)
+      // 2) 피보나치 되돌림
       if (this.showFibo && visHi > visLo) {
         const diff = visHi - visLo;
         const fibs = [
@@ -366,12 +399,10 @@
           [0.786, "#7C3AED", "78.6%"],
           [1.0, "#64748B", "100%"]
         ];
-        // 황금 구간(38.2% ~ 61.8%) 은은한 음영
         const y382 = yPrice(visHi - diff * 0.382);
         const y618 = yPrice(visHi - diff * 0.618);
         ctx.fillStyle = "rgba(245, 158, 11, 0.07)";
         ctx.fillRect(padL, Math.min(y382, y618), plotW, Math.abs(y618 - y382));
-
         for (const [ratio, clr, lbl] of fibs) {
           const pVal = visHi - diff * ratio;
           const y = yPrice(pVal);
@@ -380,7 +411,7 @@
           ctx.setLineDash([3, 3]);
           ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = "rgba(255,255,255,0.86)";
+          ctx.fillStyle = "rgba(255,255,255,0.88)";
           ctx.fillRect(padL + 2, y - 10, 92, 11);
           ctx.fillStyle = clr;
           ctx.font = "bold 9px sans-serif";
@@ -389,7 +420,6 @@
         }
       }
 
-      // 3) 볼린저밴드
       const drawLine = (arr, color, lw = 1, dash = []) => {
         ctx.strokeStyle = color;
         ctx.lineWidth = lw;
@@ -405,13 +435,15 @@
         ctx.stroke();
         ctx.setLineDash([]);
       };
+
+      // 3) 볼린저밴드
       if (this.showBb) {
         drawLine(ind.bbUpper, "rgba(2,132,199,0.55)", 1, [3, 3]);
         drawLine(ind.bbLower, "rgba(2,132,199,0.55)", 1, [3, 3]);
       }
 
       // 4) 캔들스틱
-      const barW = Math.max(1.8, (plotW / actualCount) * 0.65);
+      const barW = Math.max(1.8, (plotW / totalSlots) * 0.66);
       for (let i = start; i <= end; i++) {
         const r = rows[i];
         const x = xOf(i);
@@ -438,7 +470,33 @@
         drawLine(ind.ma200, "#EA580C", 1.3);
       }
 
-      // 6) 매수·손절·목표가 타점선 (일봉 기준)
+      // 5-B) 분봉 전용 VWAP & 전일 종가선
+      if (this.timeframe.endsWith("m")) {
+        if (ind.vwap) {
+          drawLine(ind.vwap, "#0891B2", 1.5, [4, 2]);
+          const lastVwap = ind.vwap[end];
+          if (lastVwap != null && lastVwap >= yMin && lastVwap <= yMax) {
+            ctx.fillStyle = "#0891B2";
+            ctx.font = "bold 9px sans-serif";
+            ctx.textAlign = "left";
+            ctx.fillText(`VWAP ${Math.round(lastVwap).toLocaleString()}`, padL + 4, yPrice(lastVwap) - 3);
+          }
+        }
+        if (ind.prevDayClose && ind.prevDayClose >= yMin && ind.prevDayClose <= yMax) {
+          const yp = yPrice(ind.prevDayClose);
+          ctx.strokeStyle = "#64748B";
+          ctx.lineWidth = 1;
+          ctx.setLineDash([2, 3]);
+          ctx.beginPath(); ctx.moveTo(padL, yp); ctx.lineTo(padL + plotW, yp); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = "#475569";
+          ctx.font = "bold 8.5px sans-serif";
+          ctx.textAlign = "right";
+          ctx.fillText(`전일종가 ${Math.round(ind.prevDayClose).toLocaleString()}`, padL + plotW - 4, yp - 3);
+        }
+      }
+
+      // 6) 매수·손절·목표가 타점선 (일봉)
       if (this.showLevels && this.tradePlan && this.timeframe === "day") {
         const tp = this.tradePlan;
         const levels = [
@@ -464,7 +522,27 @@
         }
       }
 
-      // 7) 화면 내 최고가 / 최저가 표시 (사진 스타일)
+      // 6-B) 백테스트 매수(▲) / 청산(▼) 마커 (일봉)
+      if (this.showBacktest && this.timeframe === "day" && this.backtestTrades.length) {
+        ctx.font = "bold 10px sans-serif";
+        ctx.textAlign = "center";
+        for (const tr of this.backtestTrades) {
+          if (tr.entryIdx >= start && tr.entryIdx <= end) {
+            const ex = xOf(tr.entryIdx);
+            const ey = Math.min(padT + priceH - 2, yPrice(rows[tr.entryIdx].low) + 12);
+            ctx.fillStyle = "#059669";
+            ctx.fillText("▲", ex, ey);
+          }
+          if (tr.exitIdx >= start && tr.exitIdx <= end) {
+            const ox = xOf(tr.exitIdx);
+            const oy = Math.max(padT + 10, yPrice(rows[tr.exitIdx].high) - 4);
+            ctx.fillStyle = tr.returnPct >= 0 ? "#E11D48" : "#2563EB";
+            ctx.fillText("▼", ox, oy);
+          }
+        }
+      }
+
+      // 7) 화면 내 최고가 / 최저가
       const hiX = xOf(visHiIdx), hiY = yPrice(visHi);
       const loX = xOf(visLoIdx), loY = yPrice(visLo);
       ctx.font = "bold 9.5px sans-serif";
@@ -478,14 +556,13 @@
       ctx.fillStyle = "#2563EB";
       ctx.fillText(loTxt, loX + (ctx.textAlign === "right" ? -4 : 4), Math.min(padT + priceH - 3, loY + 11));
 
-      // 8) 우측 Y축 현재가 리본 태그 (사진처럼 파랑/빨강 화살표 태그!)
+      // 8) 우측 Y축 현재가 리본 태그
       const lastRow = rows[end];
       const prevRow = rows[Math.max(0, end - 1)];
       const curChg = prevRow.close > 0 ? ((lastRow.close / prevRow.close) - 1) * 100 : 0;
       const curPriceY = Math.max(padT + 12, Math.min(padT + priceH - 12, yPrice(lastRow.close)));
-      const curColor = curChg >= 0 ? "#E11D48" : "#2563EB";
       this._drawAxisRibbon(
-        ctx, padL + plotW, curPriceY, padR - 2, 24, curColor,
+        ctx, padL + plotW, curPriceY, padR - 2, 24, curChg >= 0 ? "#E11D48" : "#2563EB",
         Math.round(lastRow.close).toLocaleString(),
         `${curChg >= 0 ? "+" : ""}${curChg.toFixed(2)}%`
       );
@@ -569,7 +646,7 @@
         ctx.fillText(dTxt, xOf(idx), cssH - 5);
       }
 
-      // 12) 터치 십자선 + 가로선 정확한 가격 우측 리본 + 플로팅 고가/저가 카드
+      // 12) 터치 십자선 + 가로선 정확한 가격 우측 리본 + 플로팅 시·고·저·종 카드
       const dispIdx = this.crossIdx >= start && this.crossIdx <= end ? this.crossIdx : end;
       if (this.crossIdx >= start && this.crossIdx <= end) {
         const hx = xOf(dispIdx);
@@ -584,13 +661,11 @@
         ctx.beginPath(); ctx.moveTo(padL, hy); ctx.lineTo(padL + plotW, hy); ctx.stroke();
         ctx.setLineDash([]);
 
-        // 가로선 위치의 정확한 가격을 우측 Y축 검은 리본으로 표시!
         this._drawAxisRibbon(ctx, padL + plotW, hy, padR - 2, 18, "#0F172A", Math.round(linePrice).toLocaleString());
 
-        // 그날(봉) 시/고/저/종 플로팅 말풍선
         const prevS = rows[Math.max(0, dispIdx - 1)];
         const dChg = prevS.close > 0 ? ((selRow.close / prevS.close) - 1) * 100 : 0;
-        const boxW = 136, boxH = 74;
+        const boxW = 138, boxH = 74;
         const bx = hx > padL + plotW * 0.5 ? padL + 6 : padL + plotW - boxW - 6;
         const by = padT + 4;
         ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
