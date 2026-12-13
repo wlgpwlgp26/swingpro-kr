@@ -329,18 +329,63 @@
     box.innerHTML = list.map((s, idx) => {
       const cls = s.changeRate > 0 ? "up" : s.changeRate < 0 ? "down" : "";
       const sign = s.changeRate > 0 ? "+" : "";
+      const len = (s.name || "").length;
+      const fSize = len <= 6 ? 12 : len <= 10 ? 11 : len <= 14 ? 10 : 9.3;
       return `
         <div class="sector-box" data-sidx="${idx}">
-          <span class="sector-name">${idx + 1}. ${s.name}</span>
+          <span class="sector-name" style="font-size:${fSize}px;">${idx + 1}. ${s.name}</span>
           <span class="sector-rate ${cls}">${sign}${s.changeRate.toFixed(2)}%</span>
         </div>`;
     }).join("");
     box.querySelectorAll(".sector-box").forEach((el) => {
       el.addEventListener("click", () => {
         const item = list[Number(el.dataset.sidx)];
-        if (item && item.url) openExternal(item.url);
+        if (item) openSectorModal(item);
       });
     });
+  }
+
+  async function openSectorModal(sec) {
+    const modal = document.getElementById("guideModal");
+    const kindLbl = sec.kind === "industry" ? "업종" : "테마";
+    const sign = sec.changeRate > 0 ? "+" : "";
+    const cls = sec.changeRate > 0 ? "up" : sec.changeRate < 0 ? "down" : "";
+    document.getElementById("modalTitle").textContent = `🔥 ${sec.name} (${kindLbl})`;
+    document.getElementById("modalBody").innerHTML = `<div style="text-align:center; padding:24px; color:#64748B;">관련 종목을 불러오는 중...</div>`;
+    modal.classList.add("open");
+
+    const stocks = await window.SwingEngine.fetchSectorStocks(sec.kind, sec.no, 20);
+    const listHtml = stocks.length
+      ? stocks.map((st) => {
+          const sCls = st.changeRate > 0 ? "up" : st.changeRate < 0 ? "down" : "";
+          const sSign = st.changeRate > 0 ? "+" : "";
+          return `
+            <div class="news-item" data-sec-code="${st.code}" style="display:flex; justify-content:space-between; align-items:center; padding:9px 4px;">
+              <div>
+                <div style="font-size:13.5px; font-weight:800; color:#0F172A;">${st.name} <span style="font-size:11px; color:#64748B; font-weight:500;">${st.code}</span></div>
+                <div style="font-size:11px; color:#64748B;">거래대금 ${Math.round(st.tradingValueEok).toLocaleString()}억</div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-size:13.5px; font-weight:800; color:#0F172A;">${Math.round(st.closePrice).toLocaleString()}원</div>
+                <div class="idx-chg ${sCls}">${sSign}${st.changeRate.toFixed(2)}%</div>
+              </div>
+            </div>`;
+        }).join("")
+      : `<div style="padding:14px 0; color:#64748B;">소속 종목을 불러오지 못했습니다. 아래 버튼으로 네이버에서 확인해 주세요.</div>`;
+
+    document.getElementById("modalBody").innerHTML = `
+      <p class="g-meta">등락률 <b class="${cls}">${sign}${sec.changeRate.toFixed(2)}%</b> · 상승 ${sec.riseCount} / 하락 ${sec.fallCount} (총 ${sec.totalCount}종목) · 종목 터치 시 차트·진단 이동</p>
+      <div style="max-height:46vh; overflow-y:auto; margin-bottom:10px;">${listHtml}</div>
+      <button class="btn btn-primary btn-full" id="btnOpenNaverSec">네이버 증권 '${sec.name}' 페이지 열기 ↗</button>
+    `;
+
+    document.getElementById("modalBody").querySelectorAll("[data-sec-code]").forEach((row) => {
+      row.addEventListener("click", () => {
+        modal.classList.remove("open");
+        openStockByCode(row.dataset.secCode);
+      });
+    });
+    document.getElementById("btnOpenNaverSec").addEventListener("click", () => openExternal(sec.url));
   }
 
   document.querySelectorAll("[data-sectab]").forEach((btn) => {

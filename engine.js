@@ -1159,14 +1159,15 @@
         const d = JSON.parse(raw);
         return (d.groups || []).slice(0, 6).map((g) => ({
           no: g.no,
+          kind,
           name: g.name,
           changeRate: parseNum(g.changeRate),
           riseCount: Number(g.riseCount) || 0,
           fallCount: Number(g.fallCount) || 0,
           totalCount: Number(g.totalCount) || 0,
           url: kind === "industry"
-            ? `https://m.stock.naver.com/domestic/capitalization/industry/${g.no}`
-            : `https://m.stock.naver.com/domestic/capitalization/theme/${g.no}`
+            ? `https://m.stock.naver.com/domestic/home/industry/${g.no}`
+            : `https://m.stock.naver.com/domestic/home/theme/${g.no}`
         }));
       } catch (_) {
         return [];
@@ -1180,6 +1181,24 @@
       industries: parseGroups(indRaw, "industry"),
       themes: parseGroups(thmRaw, "theme")
     };
+  }
+
+  async function fetchSectorStocks(kind, no, pageSize = 20) {
+    const ep = kind === "industry" ? "industry" : "theme";
+    try {
+      const d = JSON.parse(
+        await nativeHttpGet(`https://m.stock.naver.com/api/stocks/${ep}/${no}?page=1&pageSize=${pageSize}`)
+      );
+      return (d.stocks || []).filter((s) => s.stockEndType === "stock").map((s) => ({
+        code: String(s.itemCode || ""),
+        name: s.stockName || "",
+        closePrice: parseNum(s.closePrice),
+        changeRate: parseNum(s.fluctuationsRatio),
+        tradingValueEok: parseNum(s.accumulatedTradingValue) / 100.0
+      })).filter((x) => /^\d{6}$/.test(x.code));
+    } catch (_) {
+      return [];
+    }
   }
 
   /**
@@ -1290,6 +1309,7 @@
     fetchMarketNews,
     fetchStockNews,
     fetchLeadingSectors,
+    fetchSectorStocks,
     runSwingBacktest,
     computeIndicators,
     fetchSupplyDemand,
