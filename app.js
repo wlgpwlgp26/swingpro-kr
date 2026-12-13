@@ -537,15 +537,19 @@
       if (i >= 0) state.holdings[i] = rec; else state.holdings.unshift(rec);
       lsSave(LS_KEYS.HOLD, state.holdings);
       document.getElementById("guideModal").classList.remove("open");
+      updateDetailHoldingUI();
       renderWatchAndHoldings();
-      if (window.AndroidBridge && window.AndroidBridge.showToast) window.AndroidBridge.showToast(`${m.name} 보유 종목에 저장되었습니다.`);
+      applyFilters();
+      if (window.AndroidBridge && window.AndroidBridge.showToast) window.AndroidBridge.showToast(`${m.name} 보유중 등록 완료! 차트에 평단선이 표시됩니다.`);
     });
     if (existing) {
       document.getElementById("btnDelHold").addEventListener("click", () => {
         state.holdings = state.holdings.filter((h) => h.code !== m.code);
         lsSave(LS_KEYS.HOLD, state.holdings);
         document.getElementById("guideModal").classList.remove("open");
+        updateDetailHoldingUI();
         renderWatchAndHoldings();
+        applyFilters();
       });
     }
   }
@@ -553,6 +557,60 @@
   document.getElementById("btnAddHolding").addEventListener("click", () => {
     if (state.selected) openHoldingModal(state.selected);
   });
+
+  function updateDetailHoldingUI() {
+    const btn = document.getElementById("btnAddHolding");
+    const card = document.getElementById("dMyHoldingCard");
+    if (!state.selected) return;
+    const m = state.selected.meta;
+    const h = state.holdings.find((x) => x.code === m.code);
+    if (!h) {
+      btn.textContent = "💼 보유";
+      btn.classList.remove("btn-primary");
+      card.style.display = "none";
+      chart.myBuyPrice = null;
+      chart.draw();
+      return;
+    }
+    btn.textContent = "💼 보유중✓";
+    btn.classList.add("btn-primary");
+    const cur = m.closePrice || h.curPrice || h.buyPrice;
+    h.curPrice = cur;
+    const pnl = (cur - h.buyPrice) * h.qty;
+    const ret = h.buyPrice > 0 ? ((cur / h.buyPrice) - 1) * 100 : 0;
+    const cls = ret > 0 ? "up" : ret < 0 ? "down" : "";
+    const span = Math.max(1, h.target1 - h.stopLoss);
+    const pctPos = Math.max(0, Math.min(100, Math.round(((cur - h.stopLoss) / span) * 100)));
+    const fillClr = cur <= h.stopLoss ? "#EF4444" : cur >= h.target1 ? "#10B981" : "#7C3AED";
+    let statusTxt = "보유중";
+    if (cur <= h.stopLoss) statusTxt = "⚠️ 손절선 이탈";
+    else if (cur >= h.target1) statusTxt = "🎉 1차 목표 도달";
+
+    card.style.display = "block";
+    card.innerHTML = `
+      <div class="row" style="justify-content:space-between; margin-bottom:4px;">
+        <span style="font-size:13px; font-weight:800; color:#5B21B6;">💼 내 보유 현황 (${h.qty.toLocaleString()}주)</span>
+        <div class="row" style="gap:5px;">
+          <button class="btn btn-sm" id="btnEditMyHold" style="padding:3px 8px;">수정</button>
+          <button class="btn btn-sm" id="btnGoWatchTab" style="padding:3px 8px;">전체 보유 ▸</button>
+        </div>
+      </div>
+      <div class="row" style="justify-content:space-between; font-size:12.5px;">
+        <span style="color:#475569;">내 평단 <b>${Math.round(h.buyPrice).toLocaleString()}원</b></span>
+        <span class="${cls}" style="font-weight:800;">${pnl >= 0 ? "+" : ""}${Math.round(pnl).toLocaleString()}원 (${ret >= 0 ? "+" : ""}${ret.toFixed(2)}%)</span>
+      </div>
+      <div class="hold-bar-track"><div class="hold-bar-fill" style="width:${pctPos}%; background:${fillClr};"></div></div>
+      <div class="row" style="justify-content:space-between; font-size:10.5px; color:#64748B;">
+        <span>손절 ${Math.round(h.stopLoss).toLocaleString()}</span>
+        <b style="color:#5B21B6;">${statusTxt}</b>
+        <span>목표 ${Math.round(h.target1).toLocaleString()}</span>
+      </div>
+    `;
+    document.getElementById("btnEditMyHold").addEventListener("click", () => openHoldingModal(state.selected));
+    document.getElementById("btnGoWatchTab").addEventListener("click", () => switchTab("watch"));
+    chart.myBuyPrice = h.buyPrice;
+    chart.draw();
+  }
 
   function renderWatchAndHoldings() {
     // 1) 보유종목
@@ -916,6 +974,7 @@
       const supTxt = hasSup ? r.supply.summaryText : "1차점수(터치 시 수급조회)";
       const supCls = hasSup && (r.supply.doubleBuyToday || r.supply.doubleBuyDays5d >= 2) ? "tag-sup" : "";
       const starred = isWatched(m.code);
+      const isHeld = state.holdings.some((h) => h.code === m.code);
       return `
         <div class="stock-card" data-code="${m.code}">
           <div class="sc-top">
@@ -923,7 +982,7 @@
               <button class="star-btn ${starred ? "on" : ""}" data-starcode="${m.code}">${starred ? "★" : "☆"}</button>
               <span class="grade-pill grade-${r.grade}">${r.grade}</span>
               <div>
-                <div class="sc-name">${m.name} <span style="font-size:12px; color:#2563EB;">${r.totalScore}점</span></div>
+                <div class="sc-name">${m.name} <span style="font-size:12px; color:#2563EB;">${r.totalScore}점</span> ${isHeld ? `<span class="tag" style="background:#F5F3FF;color:#6D28D9;border-color:#C4B5FD;font-size:10px;padding:1px 5px;">보유중</span>` : ""}</div>
                 <div class="sc-code">${m.code} · ${m.market} · 거래대금 ${Math.round(r.tradingValueEok).toLocaleString()}억</div>
               </div>
             </div>
@@ -985,6 +1044,7 @@
     document.getElementById("detailEmpty").style.display = "none";
     document.getElementById("detailContent").style.display = "block";
     updateDetailStarBtn();
+    updateDetailHoldingUI();
 
     const m = a.meta;
     const gEl = document.getElementById("dGrade");
@@ -1110,18 +1170,20 @@
     if (!state.selected) return;
     state.currentTf = tf;
     const a = state.selected;
+    const held = state.holdings.find((h) => h.code === a.meta.code);
+    const myBuy = held ? held.buyPrice : null;
     if (tf === "day") {
-      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [] });
+      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [], myBuyPrice: myBuy });
       return;
     }
     document.getElementById("chartHud").textContent = `${tf} 차트 데이터를 불러오는 중...`;
     const res = await window.SwingEngine.fetchTimeframeChart(a.meta.code, tf);
     if (!res || !res.rows.length) {
       document.getElementById("chartHud").textContent = `${tf} 데이터가 없어 일봉으로 표시합니다.`;
-      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [] });
+      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [], myBuyPrice: myBuy });
       return;
     }
-    chart.setData({ rows: res.rows, ind: res.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: tf, backtestTrades: [] });
+    chart.setData({ rows: res.rows, ind: res.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: tf, backtestTrades: [], myBuyPrice: myBuy });
   }
 
   async function loadOrderBook(code) {

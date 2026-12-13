@@ -20,6 +20,7 @@
       this.meta = null;
       this.timeframe = "day";
       this.backtestTrades = [];
+      this.myBuyPrice = null;
 
       this.visibleCount = 75;
       this.rightOffset = 0;
@@ -50,13 +51,14 @@
       this._bindEvents();
     }
 
-    setData({ rows, ind, tradePlan, meta, timeframe, backtestTrades }) {
+    setData({ rows, ind, tradePlan, meta, timeframe, backtestTrades, myBuyPrice }) {
       this.rows = rows || [];
       this.ind = ind || null;
       this.tradePlan = tradePlan || null;
       this.meta = meta || null;
       this.timeframe = timeframe || "day";
       if (backtestTrades !== undefined) this.backtestTrades = backtestTrades || [];
+      if (myBuyPrice !== undefined) this.myBuyPrice = myBuyPrice || null;
       this.visibleCount = Math.min(Math.max(30, this.rows.length), Math.max(35, Math.min(120, this.visibleCount || 75)));
       this.rightOffset = 0;
       this.crossIdx = -1;
@@ -520,6 +522,22 @@
           ctx.textAlign = "right";
           ctx.fillText(tag, padL + plotW - 3, y - 2);
         }
+      }
+
+      // 6-A) 내 보유 평단가 라인 (보유종목 등록 시 모든 봉주기에서 표시!)
+      if (this.myBuyPrice && this.myBuyPrice >= yMin && this.myBuyPrice <= yMax) {
+        const ym = yPrice(this.myBuyPrice);
+        ctx.strokeStyle = "#7C3AED";
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 2]);
+        ctx.beginPath(); ctx.moveTo(padL, ym); ctx.lineTo(padL + plotW, ym); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#7C3AED";
+        ctx.fillRect(padL + 2, ym - 12, 86, 13);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.font = "bold 9px sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText(`내 평단 ${Math.round(this.myBuyPrice).toLocaleString()}`, padL + 5, ym - 2.5);
       }
 
       // 6-B) 백테스트 매수(▲) / 청산(▼) 마커 (일봉)
