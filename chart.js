@@ -21,6 +21,8 @@
       this.timeframe = "day";
       this.backtestTrades = [];
       this.myBuyPrice = null;
+      this.myStopLoss = null;
+      this.myTarget1 = null;
 
       this.visibleCount = 75;
       this.rightOffset = 0;
@@ -33,6 +35,7 @@
       this.showLevels = true;
       this.showFibo = false;
       this.showBacktest = false;
+      this.showVwap = true;
 
       // 십자선 & 제스처 상태
       this.crosshairMode = false;
@@ -51,7 +54,7 @@
       this._bindEvents();
     }
 
-    setData({ rows, ind, tradePlan, meta, timeframe, backtestTrades, myBuyPrice }) {
+    setData({ rows, ind, tradePlan, meta, timeframe, backtestTrades, myBuyPrice, myStopLoss, myTarget1 }) {
       this.rows = rows || [];
       this.ind = ind || null;
       this.tradePlan = tradePlan || null;
@@ -59,6 +62,8 @@
       this.timeframe = timeframe || "day";
       if (backtestTrades !== undefined) this.backtestTrades = backtestTrades || [];
       if (myBuyPrice !== undefined) this.myBuyPrice = myBuyPrice || null;
+      if (myStopLoss !== undefined) this.myStopLoss = myStopLoss || null;
+      if (myTarget1 !== undefined) this.myTarget1 = myTarget1 || null;
       this.visibleCount = Math.min(Math.max(30, this.rows.length), Math.max(35, Math.min(120, this.visibleCount || 75)));
       this.rightOffset = 0;
       this.crossIdx = -1;
@@ -472,9 +477,9 @@
         drawLine(ind.ma200, "#EA580C", 1.3);
       }
 
-      // 5-B) 분봉 전용 VWAP & 전일 종가선
+      // 5-B) 분봉 전용 VWAP & 전일 종가선 (VWAP 칩으로 토글 가능)
       if (this.timeframe.endsWith("m")) {
-        if (ind.vwap) {
+        if (this.showVwap && ind.vwap) {
           drawLine(ind.vwap, "#0891B2", 1.5, [4, 2]);
           const lastVwap = ind.vwap[end];
           if (lastVwap != null && lastVwap >= yMin && lastVwap <= yMax) {
@@ -498,25 +503,30 @@
         }
       }
 
-      // 6) 매수·손절·목표가 타점선 (일봉)
-      if (this.showLevels && this.tradePlan && this.timeframe === "day") {
+      // 6) 매수·손절·목표가 타점선 (보유종목이면 내가 설정한 손절/목표가 우선 연동!)
+      if (this.showLevels && (this.myBuyPrice || (this.tradePlan && this.timeframe === "day"))) {
         const tp = this.tradePlan;
-        const levels = [
-          [tp.target2, "#047857", [2, 3], "2차"],
-          [tp.target1, "#059669", [4, 3], "1차"],
-          [tp.entryPrice, "#D97706", [5, 2], "진입"],
-          [tp.stopLoss, "#E11D48", [4, 3], "손절"]
-        ];
+        const levels = this.myBuyPrice
+          ? [
+              ...(this.myTarget1 ? [[this.myTarget1, "#059669", [4, 3], "내목표"]] : []),
+              ...(this.myStopLoss ? [[this.myStopLoss, "#E11D48", [4, 3], "내손절"]] : [])
+            ]
+          : [
+              [tp.target2, "#047857", [2, 3], "2차"],
+              [tp.target1, "#059669", [4, 3], "1차"],
+              [tp.entryPrice, "#D97706", [5, 2], "진입"],
+              [tp.stopLoss, "#E11D48", [4, 3], "손절"]
+            ];
         for (const [val, clr, dash, tag] of levels) {
           if (val < yMin || val > yMax) continue;
           const y = yPrice(val);
           ctx.strokeStyle = clr;
-          ctx.lineWidth = 1.05;
+          ctx.lineWidth = 1.1;
           ctx.setLineDash(dash);
           ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = "rgba(255,255,255,0.9)";
-          ctx.fillRect(padL + plotW - 30, y - 10, 28, 10);
+          ctx.fillStyle = "rgba(255,255,255,0.92)";
+          ctx.fillRect(padL + plotW - 36, y - 10, 34, 10);
           ctx.fillStyle = clr;
           ctx.font = "bold 9px sans-serif";
           ctx.textAlign = "right";
@@ -713,7 +723,8 @@
         const r = rows[dispIdx];
         const m20 = ind.ma20[dispIdx] ? Math.round(ind.ma20[dispIdx]).toLocaleString() : "-";
         const rs = ind.rsi14[dispIdx] ? ind.rsi14[dispIdx].toFixed(1) : "-";
-        this.hudEl.textContent = `${r.date} | 시 ${Math.round(r.open).toLocaleString()} 고 ${Math.round(r.high).toLocaleString()} 저 ${Math.round(r.low).toLocaleString()} 종 ${Math.round(r.close).toLocaleString()} | 20MA ${m20} | RSI ${rs}`;
+        const mc = ind.macd[dispIdx] != null ? Math.round(ind.macd[dispIdx]).toLocaleString() : "-";
+        this.hudEl.textContent = `${r.date} | 시 ${Math.round(r.open).toLocaleString()} 고 ${Math.round(r.high).toLocaleString()} 저 ${Math.round(r.low).toLocaleString()} 종 ${Math.round(r.close).toLocaleString()} | 20MA ${m20} | RSI ${rs} | MACD ${mc}`;
       }
     }
   }

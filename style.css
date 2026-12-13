@@ -786,6 +786,72 @@ input:focus, select:focus {
 .action-step.loss { border-left-color: #2563EB; background: #F8FAFF; }
 .action-step.profit { border-left-color: #E11D48; background: #FFF8F9; }
 
+/* 검색 자동완성 드롭다운 */
+.ac-wrap { position: relative; }
+.ac-dropdown {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin-top: 4px;
+  background: #FFFFFF;
+  border: 1.5px solid #2563EB;
+  border-radius: 10px;
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.14);
+  z-index: 70;
+  overflow: hidden;
+}
+.ac-dropdown.open { display: block; }
+.ac-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid #F1F5F9;
+  cursor: pointer;
+}
+.ac-item:last-child { border-bottom: none; }
+.ac-item:active { background: #EFF6FF; }
+
+/* 고수 원클릭 프리셋 바 */
+.preset-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  margin-bottom: 9px;
+}
+.preset-pill {
+  background: #FFFFFF;
+  color: #334155;
+  border: 1px solid #DCE3EC;
+  border-radius: 20px;
+  padding: 6px 11px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.preset-pill.active {
+  background: #2563EB;
+  color: #FFFFFF;
+  border-color: #2563EB;
+}
+
+/* 🚨 악재 키워드 경고 배너 */
+.risk-alert {
+  background: #FEF2F2;
+  border: 1.5px solid #EF4444;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 11px;
+  color: #991B1B;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 /* 상세 지표 그리드 */
 .plan-grid {
   display: grid;

@@ -10,6 +10,7 @@
   const LS_KEYS = {
     WATCH: "jib_watchlist_v1",
     HOLD: "jib_holdings_v1",
+    JOURNAL: "jib_journal_v1",
     SCAN: "jib_last_scan_v1",
     PREFS: "jib_prefs_v1"
   };
@@ -40,6 +41,8 @@
     currentNewsCat: "mainnews",
     watchlist: lsLoad(LS_KEYS.WATCH, []),  // [{ code, name, market, lastPrice, changeRate, grade, score, strategyType }]
     holdings: lsLoad(LS_KEYS.HOLD, []),    // [{ code, name, buyPrice, qty, stopLoss, target1, target2, curPrice }]
+    journal: lsLoad(LS_KEYS.JOURNAL, []),  // [{ code, name, buyPrice, sellPrice, qty, pnl, retPct, closedAt }]
+    lastWatchSyncMs: 0,
     prefs: lsLoad(LS_KEYS.PREFS, { market: "ALL", scope: "100", mcap: 1000, tval: 50, exclPref: true, cap: 1000, riskPct: 1.5 })
   };
 
@@ -132,7 +135,13 @@
     document.getElementById(`page-${tab}`).classList.add("active");
     document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     if (tab === "detail" && state.selected) setTimeout(() => chart.draw(), 50);
-    if (tab === "watch") renderWatchAndHoldings();
+    if (tab === "watch") {
+      renderWatchAndHoldings();
+      // 탭 진입 시 30초 경과했으면 보유·관심종목 현재가 자동 최신화!
+      if ((state.holdings.length || state.watchlist.length) && Date.now() - state.lastWatchSyncMs > 30000) {
+        refreshHoldingsPrices(true);
+      }
+    }
     window.scrollTo(0, 0);
   }
 
@@ -572,6 +581,8 @@
       card.style.display = "none";
       advSec.style.display = "none";
       chart.myBuyPrice = null;
+      chart.myStopLoss = null;
+      chart.myTarget1 = null;
       chart.draw();
       return;
     }
@@ -594,8 +605,9 @@
       <div class="row" style="justify-content:space-between; margin-bottom:4px;">
         <span style="font-size:13px; font-weight:800; color:#5B21B6;">💼 내 보유 현황 (${h.qty.toLocaleString()}주)</span>
         <div class="row" style="gap:5px;">
+          <button class="btn btn-sm" id="btnCloseMyHold" style="padding:3px 8px; color:#B45309; background:#FFFBEB; border-color:#FDE68A;">💰 청산</button>
           <button class="btn btn-sm" id="btnEditMyHold" style="padding:3px 8px;">수정</button>
-          <button class="btn btn-sm" id="btnGoWatchTab" style="padding:3px 8px;">전체 보유 ▸</button>
+          <button class="btn btn-sm" id="btnGoWatchTab" style="padding:3px 8px;">보유탭▸</button>
         </div>
       </div>
       <div class="row" style="justify-content:space-between; font-size:12.5px;">
@@ -609,9 +621,12 @@
         <span>목표 ${Math.round(h.target1).toLocaleString()}</span>
       </div>
     `;
+    document.getElementById("btnCloseMyHold").addEventListener("click", () => openCloseHoldingModal(h));
     document.getElementById("btnEditMyHold").addEventListener("click", () => openHoldingModal(state.selected));
     document.getElementById("btnGoWatchTab").addEventListener("click", () => switchTab("watch"));
     chart.myBuyPrice = h.buyPrice;
+    chart.myStopLoss = h.stopLoss;
+    chart.myTarget1 = h.target1;
     chart.draw();
 
     // 보유종목 전용: 컨센서스 조회 후 물타기(-)/불타기(+) + 전망/주가예상 + 행동지침 렌더링
@@ -830,6 +845,9 @@
               ${badge}
               <span>목표 ${Math.round(h.target1).toLocaleString()}</span>
             </div>
+            <div class="row" style="justify-content:flex-end; margin-top:7px;">
+              <button class="btn btn-sm" data-closehold="${h.code}" style="padding:4px 10px; background:#FFFBEB; color:#B45309; border-color:#FDE68A;">💰 청산(매도) 기록</button>
+            </div>
           </div>`;
       }).join("");
 
@@ -838,6 +856,13 @@
       const tCls = totPnl >= 0 ? "up" : "down";
       hSum.innerHTML = `총 평가손익: <b class="${tCls}">${totPnl >= 0 ? "+" : ""}${Math.round(totPnl).toLocaleString()}원 (${totRet >= 0 ? "+" : ""}${totRet.toFixed(2)}%)</b> · 총 평가금 ${Math.round(totCur).toLocaleString()}원`;
 
+      hBox.querySelectorAll("[data-closehold]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const targetH = state.holdings.find((x) => x.code === btn.dataset.closehold);
+          if (targetH) openCloseHoldingModal(targetH);
+        });
+      });
       hBox.querySelectorAll(".hold-card").forEach((el) => {
         el.addEventListener("click", () => openStockByCode(el.dataset.hcode));
       });
@@ -882,9 +907,94 @@
         el.addEventListener("click", () => openStockByCode(el.dataset.wcode));
       });
     }
+
+    // 3) 📒 내 스윙 매매일지 (실현손익)
+    renderJournal();
   }
 
-  document.getElementById("btnRefreshHoldings").addEventListener("click", async () => {
+  function openCloseHoldingModal(h) {
+    const defSell = Math.round(h.curPrice || h.buyPrice);
+    document.getElementById("modalTitle").textContent = `💰 청산(매도) 기록 — ${h.name}`;
+    document.getElementById("modalBody").innerHTML = `
+      <p class="g-meta">매도 단가와 수량을 입력하면 실현손익이 <b>[내 스윙 매매일지]</b>에 자동 기록됩니다.</p>
+      <div class="form-grid">
+        <div class="field"><label>매도 단가 (원)</label><input type="number" id="mSellPrice" value="${defSell}" /></div>
+        <div class="field"><label>매도 수량 (최대 ${h.qty}주)</label><input type="number" id="mSellQty" value="${h.qty}" min="1" max="${h.qty}" /></div>
+      </div>
+      <div class="sim-res" id="mSellPreview"></div>
+      <button class="btn btn-primary btn-full" id="btnConfirmSell" style="margin-top:10px;">✅ 청산 확정 및 매매일지 저장</button>
+    `;
+    document.getElementById("guideModal").classList.add("open");
+
+    const updatePrev = () => {
+      const sp = Number(document.getElementById("mSellPrice").value) || defSell;
+      const sq = Math.max(1, Math.min(h.qty, Math.round(Number(document.getElementById("mSellQty").value) || h.qty)));
+      const pnl = Math.round((sp - h.buyPrice) * sq);
+      const ret = h.buyPrice > 0 ? Math.round(((sp / h.buyPrice) - 1) * 10000) / 100 : 0;
+      const cls = pnl >= 0 ? "up" : "down";
+      document.getElementById("mSellPreview").innerHTML = `평단 ${Math.round(h.buyPrice).toLocaleString()}원 → 매도 ${sp.toLocaleString()}원 (${sq}주)<br>예상 실현손익: <b class="${cls}">${pnl >= 0 ? "+" : ""}${pnl.toLocaleString()}원 (${ret >= 0 ? "+" : ""}${ret.toFixed(2)}%)</b>`;
+      return { sp, sq, pnl, ret };
+    };
+    updatePrev();
+    document.getElementById("mSellPrice").addEventListener("input", updatePrev);
+    document.getElementById("mSellQty").addEventListener("input", updatePrev);
+    document.getElementById("btnConfirmSell").addEventListener("click", () => {
+      const { sp, sq, pnl, ret } = updatePrev();
+      const closedAt = new Date().toLocaleDateString("ko-KR", { month: "2-digit", day: "2-digit" });
+      state.journal.unshift({ code: h.code, name: h.name, buyPrice: h.buyPrice, sellPrice: sp, qty: sq, pnl, retPct: ret, closedAt });
+      lsSave(LS_KEYS.JOURNAL, state.journal.slice(0, 100));
+      if (sq >= h.qty) state.holdings = state.holdings.filter((x) => x.code !== h.code);
+      else h.qty -= sq;
+      lsSave(LS_KEYS.HOLD, state.holdings);
+      document.getElementById("guideModal").classList.remove("open");
+      updateDetailHoldingUI();
+      renderWatchAndHoldings();
+      applyFilters();
+      if (window.AndroidBridge && window.AndroidBridge.showToast) {
+        window.AndroidBridge.showToast(`${h.name} 청산 기록 완료 (${pnl >= 0 ? "+" : ""}${pnl.toLocaleString()}원)`);
+      }
+    });
+  }
+
+  function renderJournal() {
+    const statsEl = document.getElementById("journalStats");
+    const listEl = document.getElementById("journalContainer");
+    const list = state.journal || [];
+    if (!list.length) {
+      statsEl.innerHTML = "";
+      listEl.innerHTML = `<div class="empty-box" style="padding:16px 10px;">보유 종목에서 <b>[💰 청산]</b>을 눌러 매도가를 기록하면 누적 수익률·승률이 자동 집계됩니다.</div>`;
+      return;
+    }
+    const total = list.length;
+    const wins = list.filter((j) => j.pnl > 0).length;
+    const winRate = Math.round((wins / total) * 100);
+    const avgRet = Math.round((list.reduce((s, j) => s + j.retPct, 0) / total) * 10) / 10;
+    const sumPnl = list.reduce((s, j) => s + j.pnl, 0);
+    const pCls = sumPnl >= 0 ? "up" : "down";
+    const aCls = avgRet >= 0 ? "up" : "down";
+    statsEl.innerHTML = `
+      <div class="bt-box"><div class="lbl">청산 횟수</div><div class="val">${total}회</div></div>
+      <div class="bt-box"><div class="lbl">승률</div><div class="val" style="color:#2563EB;">${winRate}%</div></div>
+      <div class="bt-box"><div class="lbl">평균수익</div><div class="val ${aCls}">${avgRet >= 0 ? "+" : ""}${avgRet}%</div></div>
+      <div class="bt-box"><div class="lbl">누적손익</div><div class="val ${pCls}" style="font-size:11.5px;">${sumPnl >= 0 ? "+" : ""}${Math.round(sumPnl / 10000).toLocaleString()}만</div></div>
+    `;
+    listEl.innerHTML = `<table class="sup-tbl"><thead><tr><th>일자</th><th>종목</th><th>수익률</th><th>실현손익</th></tr></thead><tbody>` +
+      list.slice(0, 15).map((j) => {
+        const c = j.pnl >= 0 ? "up" : "down";
+        return `<tr><td>${j.closedAt}</td><td style="font-weight:700;">${j.name}</td><td class="${c}"><b>${j.retPct >= 0 ? "+" : ""}${j.retPct.toFixed(1)}%</b></td><td class="${c}">${j.pnl >= 0 ? "+" : ""}${Math.round(j.pnl).toLocaleString()}</td></tr>`;
+      }).join("") + `</tbody></table>`;
+  }
+
+  document.getElementById("btnClearJournal").addEventListener("click", () => {
+    if (!state.journal.length) return;
+    if (confirm("매매일지 기록을 모두 초기화할까요?")) {
+      state.journal = [];
+      lsSave(LS_KEYS.JOURNAL, []);
+      renderJournal();
+    }
+  });
+
+  async function refreshHoldingsPrices(silent = false) {
     const btn = document.getElementById("btnRefreshHoldings");
     btn.disabled = true; btn.textContent = "갱신중...";
     try {
@@ -895,13 +1005,16 @@
         state.holdings.forEach((h) => { if (h.code === c) h.curPrice = m.closePrice; });
         state.watchlist.forEach((w) => { if (w.code === c) { w.lastPrice = m.closePrice; w.changeRate = m.changeRate; } });
       }
+      state.lastWatchSyncMs = Date.now();
       lsSave(LS_KEYS.HOLD, state.holdings);
       lsSave(LS_KEYS.WATCH, state.watchlist);
       renderWatchAndHoldings();
     } finally {
       btn.disabled = false; btn.textContent = "현재가 갱신 ↻";
     }
-  });
+  }
+
+  document.getElementById("btnRefreshHoldings").addEventListener("click", () => refreshHoldingsPrices(false));
 
   // ------------------------------------------------------------------
   // 개별 종목 즉시 분석 (검색 또는 코드로 바로 열기)
@@ -952,8 +1065,41 @@
     }
   }
 
-  document.getElementById("btnSingle").addEventListener("click", () => runSingleSearch());
-  document.getElementById("inputSingle").addEventListener("keydown", (e) => { if (e.key === "Enter") runSingleSearch(); });
+  // 🔍 실시간 종목 검색 자동완성 드롭다운
+  const acBox = document.getElementById("acDropdown");
+  const inpSingle = document.getElementById("inputSingle");
+  let acTimer = null;
+
+  inpSingle.addEventListener("input", () => {
+    const q = inpSingle.value.trim();
+    clearTimeout(acTimer);
+    if (q.length < 1) { acBox.classList.remove("open"); return; }
+    acTimer = setTimeout(async () => {
+      const items = await window.SwingEngine.searchAutocomplete(q, 6);
+      if (inpSingle.value.trim() !== q) return;
+      if (!items.length) { acBox.classList.remove("open"); return; }
+      acBox.innerHTML = items.map((it) => `
+        <div class="ac-item" data-accode="${it.code}">
+          <span style="font-weight:800; color:#0F172A; font-size:13.5px;">${it.name}</span>
+          <span style="font-size:11.5px; color:#64748B;">${it.code} · ${it.market}</span>
+        </div>`).join("");
+      acBox.classList.add("open");
+      acBox.querySelectorAll(".ac-item").forEach((el) => {
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          acBox.classList.remove("open");
+          openStockByCode(el.dataset.accode);
+        });
+      });
+    }, 220);
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".ac-wrap")) acBox.classList.remove("open");
+  });
+
+  document.getElementById("btnSingle").addEventListener("click", () => { acBox.classList.remove("open"); runSingleSearch(); });
+  inpSingle.addEventListener("keydown", (e) => { if (e.key === "Enter") { acBox.classList.remove("open"); runSingleSearch(); } });
 
   // ------------------------------------------------------------------
   // 전체 스윙 스캔 (장중 최신화 + 확대 보강 + 자동 저장)
@@ -1080,7 +1226,7 @@
     document.getElementById(id).addEventListener("change", applyFilters);
   });
 
-  document.getElementById("btnResetFlt").addEventListener("click", () => {
+  function resetAllFilterInputs() {
     document.getElementById("selStrategy").value = "ALL";
     document.getElementById("rngScore").value = "0";
     document.getElementById("lblMinScore").textContent = "최소 종합점수: 0점";
@@ -1088,7 +1234,36 @@
       document.getElementById(id).checked = false;
     });
     document.getElementById("inpListSearch").value = "";
+  }
+
+  document.getElementById("btnResetFlt").addEventListener("click", () => {
+    resetAllFilterInputs();
+    document.querySelectorAll(".preset-pill").forEach((p) => p.classList.toggle("active", p.dataset.preset === "ALL"));
     applyFilters();
+  });
+
+  // ⚡ 고수 조건 원클릭 프리셋
+  document.querySelectorAll(".preset-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      document.querySelectorAll(".preset-pill").forEach((p) => p.classList.remove("active"));
+      pill.classList.add("active");
+      resetAllFilterInputs();
+      const pr = pill.dataset.preset;
+      if (pr === "LEADER_BO") {
+        document.getElementById("selStrategy").value = "BREAKOUT";
+        document.getElementById("fltMinervini").checked = true;
+        document.getElementById("fltRs70").checked = true;
+      } else if (pr === "PULLBACK") {
+        document.getElementById("selStrategy").value = "PULLBACK";
+        document.getElementById("fltStage2").checked = true;
+      } else if (pr === "VCP_SQZ") {
+        document.getElementById("fltVcp").checked = true;
+        document.getElementById("fltSqueeze").checked = true;
+      } else if (pr === "DOUBLE_BUY") {
+        document.getElementById("fltDoubleBuy").checked = true;
+      }
+      applyFilters();
+    });
   });
 
   document.getElementById("btnShareList").addEventListener("click", () => {
@@ -1323,15 +1498,37 @@
     loadChartForTimeframe(state.currentTf);
   }
 
+  const RISK_KEYWORDS = ["유상증자", "전환사채", "신주인수권부사채", "CB 발행", "BW 발행", "감자", "관리종목", "거래정지", "불성실공시", "횡령", "배임", "상장폐지", "의견거절", "자본잠식"];
+
   async function loadStockNews(code) {
     const box = document.getElementById("dStockNewsBox");
+    const riskBanner = document.getElementById("dRiskAlertBanner");
+    riskBanner.style.display = "none";
     box.innerHTML = "이 종목의 최신 뉴스를 불러오는 중...";
-    const list = await window.SwingEngine.fetchStockNews(code, 5);
+    const list = await window.SwingEngine.fetchStockNews(code, 6);
     if (!list.length) {
       box.innerHTML = "최근 관련 뉴스가 없습니다.";
       return;
     }
-    box.innerHTML = list.map((n, idx) => `
+
+    // 🚨 악재 키워드 자동 감지
+    const hits = [];
+    for (const n of list) {
+      const hay = `${n.title} ${n.summary || ""}`;
+      for (const kw of RISK_KEYWORDS) {
+        if (hay.includes(kw)) {
+          hits.push({ kw, title: n.title });
+          break;
+        }
+      }
+    }
+    if (hits.length) {
+      const kws = [...new Set(hits.map((x) => x.kw))].join(", ");
+      riskBanner.innerHTML = `<b>🚨 악재 키워드 주의 감지: [${kws}]</b><br>최근 뉴스: "${hits[0].title}"<br><span style="font-size:11px;">※ 유상증자·CB·관리종목 등 악재 여부를 반드시 확인 후 진입하세요.</span>`;
+      riskBanner.style.display = "block";
+    }
+
+    box.innerHTML = list.slice(0, 5).map((n, idx) => `
       <div class="news-item" data-snidx="${idx}">
         <div class="news-tit">${n.title}</div>
         <div class="news-meta">${n.office}${n.time ? " · " + n.time : ""}</div>
@@ -1350,18 +1547,20 @@
     const a = state.selected;
     const held = state.holdings.find((h) => h.code === a.meta.code);
     const myBuy = held ? held.buyPrice : null;
+    const myStop = held ? held.stopLoss : null;
+    const myT1 = held ? held.target1 : null;
     if (tf === "day") {
-      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [], myBuyPrice: myBuy });
+      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
       return;
     }
     document.getElementById("chartHud").textContent = `${tf} 차트 데이터를 불러오는 중...`;
     const res = await window.SwingEngine.fetchTimeframeChart(a.meta.code, tf);
     if (!res || !res.rows.length) {
       document.getElementById("chartHud").textContent = `${tf} 데이터가 없어 일봉으로 표시합니다.`;
-      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [], myBuyPrice: myBuy });
+      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
       return;
     }
-    chart.setData({ rows: res.rows, ind: res.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: tf, backtestTrades: [], myBuyPrice: myBuy });
+    chart.setData({ rows: res.rows, ind: res.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: tf, backtestTrades: [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
   }
 
   async function loadOrderBook(code) {
@@ -1481,6 +1680,7 @@
   bindChip("togLvl", "chipLvl", "showLevels");
   bindChip("togFibo", "chipFibo", "showFibo");
   bindChip("togBt", "chipBt", "showBacktest");
+  bindChip("togVwap", "chipVwap", "showVwap");
 
   document.getElementById("togRsi").addEventListener("click", () => {
     chart.oscMode = "RSI";

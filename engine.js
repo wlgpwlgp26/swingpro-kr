@@ -197,6 +197,30 @@
     }
   }
 
+  async function searchAutocomplete(query, limit = 6) {
+    const q = (query || "").trim();
+    if (!q) return [];
+    try {
+      const url = `https://ac.stock.naver.com/ac?q=${encodeURIComponent(q)}&target=stock`;
+      const data = JSON.parse(await nativeHttpGet(url));
+      const out = [];
+      for (const it of (data.items || [])) {
+        const code = String(it.code || "").trim();
+        if (it.nationCode === "KOR" && it.category === "stock" && /^\d{6}$/.test(code)) {
+          out.push({
+            code,
+            name: it.name || code,
+            market: it.typeName || it.typeCode || "국내"
+          });
+          if (out.length >= limit) break;
+        }
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
   async function searchSingleStock(query) {
     const q = (query || "").trim();
     if (!q) return null;
@@ -1626,6 +1650,7 @@
   window.SwingEngine = {
     clearCache,
     fetchStockUniverse,
+    searchAutocomplete,
     searchSingleStock,
     fetchBasicMeta,
     fetchOhlcv,
