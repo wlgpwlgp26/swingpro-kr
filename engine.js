@@ -179,6 +179,28 @@
     return list;
   }
 
+  function parseNxtInfo(ov) {
+    if (!ov || typeof ov !== "object") return null;
+    const price = parseNum(ov.overPrice);
+    let chg = parseNum(ov.fluctuationsRatio);
+    const cmp = ov.compareToPreviousPrice || {};
+    const isNeg = cmp.code === "4" || cmp.code === "5" || cmp.name === "FALLING" || cmp.name === "LOWER_LIMIT";
+    if (isNeg && chg > 0) chg = -chg;
+    const session = String(ov.tradingSessionType || "");
+    const status = String(ov.overMarketStatus || "");
+    const tradable = ov.tradableStatus === "tradable" || price > 0;
+    const sessionLabel = session === "PRE_MARKET" ? "NXT 프리"
+      : session === "AFTER_MARKET" ? "NXT 애프터"
+      : session === "REGULAR_MARKET" ? "NXT 정규" : "NXT";
+    const isActiveExtended = (session === "PRE_MARKET" || session === "AFTER_MARKET") && price > 0;
+    const dtStr = String(ov.localTradedAt || "");
+    const timeStr = dtStr.length >= 16 ? dtStr.slice(11, 16) : "";
+    return {
+      tradable, session, sessionLabel, status,
+      price, changeRate: chg, timeStr, isActiveExtended
+    };
+  }
+
   async function fetchBasicMeta(code) {
     const cleanCode = String(code || "").trim().toUpperCase();
     if (!isValidKrxCode(cleanCode)) return null;
@@ -190,6 +212,7 @@
       const market = mktRaw.includes("KOSDAQ") ? "KOSDAQ" : mktRaw.includes("KONEX") ? "KONEX" : "KOSPI";
       const closePrice = parseNum(d.closePrice);
       const changeRate = parseNum(d.fluctuationsRatio);
+      const nxt = parseNxtInfo(d.overMarketPriceInfo);
       let mcap = 0, tval = 0, vol = 0;
       try {
         const it = JSON.parse(await nativeHttpGet(`https://m.stock.naver.com/api/stock/${encodeURIComponent(cleanCode)}/integration`));
@@ -199,7 +222,7 @@
           else if (info.code === "accumulatedTradingVolume") vol = Math.round(parseNum(info.value));
         }
       } catch (_) {}
-      return { code: cleanCode, name, market, closePrice, changeRate, marketCapEok: mcap, tradingValueEok: tval, volume: vol };
+      return { code: cleanCode, name, market, closePrice, changeRate, marketCapEok: mcap, tradingValueEok: tval, volume: vol, nxt };
     } catch (_) {
       return null;
     }

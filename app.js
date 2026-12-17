@@ -632,8 +632,11 @@
     }
     btn.textContent = "💼 보유중✓";
     btn.classList.add("btn-primary");
-    const cur = m.closePrice || h.curPrice || h.buyPrice;
+    const livePrice = (m.nxt && m.nxt.isActiveExtended) ? m.nxt.price : m.closePrice;
+    const cur = livePrice || h.curPrice || h.buyPrice;
     h.curPrice = cur;
+    if (m.nxt && m.nxt.isActiveExtended) h.nxtSession = m.nxt.sessionLabel;
+    else delete h.nxtSession;
     const pnl = (cur - h.buyPrice) * h.qty;
     const ret = h.buyPrice > 0 ? ((cur / h.buyPrice) - 1) * 100 : 0;
     const cls = ret > 0 ? "up" : ret < 0 ? "down" : "";
@@ -875,7 +878,7 @@
           <div class="hold-card" data-hcode="${h.code}">
             <div class="sc-top" style="margin-bottom:4px;">
               <div>
-                <div class="sc-name">${h.name} <span style="font-size:11.5px; color:#64748B;">${h.qty.toLocaleString()}주</span></div>
+                <div class="sc-name">${h.name} <span style="font-size:11.5px; color:#64748B;">${h.qty.toLocaleString()}주</span> ${h.nxtSession ? `<span class="tag" style="background:#EFF6FF;color:#1D4ED8;border-color:#BFDBFE;font-size:10px;padding:1px 5px;">${h.nxtSession}</span>` : ""}</div>
                 <div class="sc-code">평단 ${Math.round(h.buyPrice).toLocaleString()}원 → 현재 ${Math.round(cur).toLocaleString()}원</div>
               </div>
               <div class="sc-price ${cls}">
@@ -935,7 +938,7 @@
               <div class="sc-left">
                 <button class="star-btn on" data-unstar="${w.code}">★</button>
                 <div>
-                  <div class="sc-name">${w.name} <span style="font-size:11.5px; color:#2563EB;">${w.grade !== "-" ? w.grade + " " + w.score + "점" : ""}</span></div>
+                  <div class="sc-name">${w.name} <span style="font-size:11.5px; color:#2563EB;">${w.grade !== "-" ? w.grade + " " + w.score + "점" : ""}</span> ${w.nxtSession ? `<span class="tag" style="background:#EFF6FF;color:#1D4ED8;border-color:#BFDBFE;font-size:10px;padding:1px 5px;">${w.nxtSession}</span>` : ""}</div>
                   <div class="sc-code">${w.code} · ${w.market} · ${w.strategyType}</div>
                 </div>
               </div>
@@ -974,9 +977,9 @@
       const cur = h.curPrice || h.buyPrice;
       const ret = h.buyPrice > 0 ? ((cur / h.buyPrice) - 1) * 100 : 0;
       if (cur <= h.stopLoss) {
-        alerts.push({ code: h.code, tone: "STOP", text: `🚨 [손절선 이탈] ${h.name} 현재 ${Math.round(cur).toLocaleString()}원 (${ret.toFixed(1)}%) ≤ 손절 ${Math.round(h.stopLoss).toLocaleString()}원` });
+        alerts.push({ code: h.code, tone: "STOP", text: `🚨 [손절선 이탈${h.nxtSession ? " · " + h.nxtSession : ""}] ${h.name} 현재 ${Math.round(cur).toLocaleString()}원 (${ret.toFixed(1)}%) ≤ 손절 ${Math.round(h.stopLoss).toLocaleString()}원` });
       } else if (cur >= h.target1) {
-        alerts.push({ code: h.code, tone: "TARGET", text: `🎉 [1차 목표 도달] ${h.name} 현재 ${Math.round(cur).toLocaleString()}원 (+${ret.toFixed(1)}%) ≥ 목표 ${Math.round(h.target1).toLocaleString()}원 — 분할익절 검토` });
+        alerts.push({ code: h.code, tone: "TARGET", text: `🎉 [1차 목표 도달${h.nxtSession ? " · " + h.nxtSession : ""}] ${h.name} 현재 ${Math.round(cur).toLocaleString()}원 (+${ret.toFixed(1)}%) ≥ 목표 ${Math.round(h.target1).toLocaleString()}원 — 분할익절 검토` });
       }
     }
     if (!alerts.length) {
@@ -1104,8 +1107,16 @@
       for (const c of codes) {
         const m = await window.SwingEngine.fetchBasicMeta(c);
         if (!m) continue;
-        state.holdings.forEach((h) => { if (h.code === c) h.curPrice = m.closePrice; });
-        state.watchlist.forEach((w) => { if (w.code === c) { w.lastPrice = m.closePrice; w.changeRate = m.changeRate; } });
+        const useNxt = m.nxt && m.nxt.isActiveExtended;
+        const effPrice = useNxt ? m.nxt.price : m.closePrice;
+        const effChg = useNxt ? m.nxt.changeRate : m.changeRate;
+        const sess = useNxt ? m.nxt.sessionLabel : "";
+        state.holdings.forEach((h) => {
+          if (h.code === c) { h.curPrice = effPrice; if (sess) h.nxtSession = sess; else delete h.nxtSession; }
+        });
+        state.watchlist.forEach((w) => {
+          if (w.code === c) { w.lastPrice = effPrice; w.changeRate = effChg; if (sess) w.nxtSession = sess; else delete w.nxtSession; }
+        });
       }
       state.lastWatchSyncMs = Date.now();
       lsSave(LS_KEYS.HOLD, state.holdings);
@@ -1657,6 +1668,34 @@
     });
   });
 
+  function renderDetailNxtBar(m) {
+    const bar = document.getElementById("dNxtBar");
+    if (!bar) return;
+    const nxt = m && m.nxt;
+    if (!nxt || !nxt.tradable) {
+      bar.style.display = "none";
+      bar.innerHTML = "";
+      return;
+    }
+    const chgCls = nxt.changeRate > 0 ? "up" : nxt.changeRate < 0 ? "down" : "";
+    const sign = nxt.changeRate > 0 ? "+" : "";
+    const gapVsKrx = (m.closePrice > 0 && nxt.price > 0) ? ((nxt.price / m.closePrice) - 1) * 100 : 0;
+    const gapAlert = nxt.isActiveExtended && Math.abs(gapVsKrx) >= 3
+      ? ` <span class="tag" style="background:${gapVsKrx > 0 ? "#FEF2F2;color:#E11D48;border-color:#FECACA;" : "#EFF6FF;color:#2563EB;border-color:#BFDBFE;"} font-size:10px; padding:1px 5px;">⚡ 정규장대비 ${gapVsKrx > 0 ? "+" : ""}${gapVsKrx.toFixed(1)}%</span>`
+      : "";
+    const statusTxt = nxt.status === "OPEN" ? "체결중" : "마감";
+    const bgStyle = nxt.isActiveExtended
+      ? "background:#EFF6FF; border:1px solid #BFDBFE; color:#1E3A8A;"
+      : "background:#F8FAFC; border:1px solid #E2E8F0; color:#475569;";
+    bar.style.display = "block";
+    bar.innerHTML = `
+      <div style="${bgStyle} border-radius:8px; padding:6px 9px; font-size:11.5px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
+        <span><b>🌙 ${nxt.sessionLabel}</b> (${statusTxt}${nxt.timeStr ? " · " + nxt.timeStr : ""})${gapAlert}</span>
+        <span>${nxt.price > 0 ? `<b>${Math.round(nxt.price).toLocaleString()}원</b> <span class="${chgCls}">(${sign}${nxt.changeRate.toFixed(2)}%)</span>` : "NXT 거래가능"}</span>
+      </div>
+    `;
+  }
+
   function selectStock(a) {
     state.selected = a;
     document.getElementById("detailEmpty").style.display = "none";
@@ -1674,7 +1713,20 @@
 
     document.getElementById("dBadges").innerHTML =
       `<span class="tag tag-strat">${a.strategyType}</span>` +
+      (m.nxt && m.nxt.tradable ? `<span class="tag" style="background:#EFF6FF;color:#1D4ED8;border-color:#BFDBFE;">🌙 NXT</span>` : "") +
       a.badges.map((b) => `<span class="tag">${b}</span>`).join("");
+
+    renderDetailNxtBar(m);
+    if (!m.nxt) {
+      window.SwingEngine.fetchBasicMeta(m.code).then((fresh) => {
+        if (!fresh || !fresh.nxt) return;
+        m.nxt = fresh.nxt;
+        if (state.selected && state.selected.meta.code === m.code) {
+          renderDetailNxtBar(m);
+          updateDetailHoldingUI();
+        }
+      });
+    }
 
     const tp = a.tradePlan;
     document.getElementById("dEntry").textContent = `${tp.entryPrice.toLocaleString()}원`;
