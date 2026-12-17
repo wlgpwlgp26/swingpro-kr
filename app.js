@@ -184,6 +184,33 @@
     document.getElementById("guideModal").classList.add("open");
   }
 
+  function openShapeGlossary(label) {
+    const dict = window.SHAPE_GLOSSARY || {};
+    const txt = String(label || "");
+    const matchKey = Object.keys(dict).find((k) => txt.includes(k));
+    const entry = matchKey ? dict[matchKey] : null;
+    if (!entry) { openGuideModal("price_action"); return; }
+    document.getElementById("modalTitle").textContent = entry.title;
+    document.getElementById("modalBody").innerHTML = `
+      <div class="g-sec">
+        <h4>📌 이 모양은 무슨 뜻인가요?</h4>
+        <p style="margin:4px 0 0 0;">${entry.desc}</p>
+      </div>
+      <p class="g-tip">⚡ <b>실전 대응 팁:</b> ${entry.tip}</p>
+    `;
+    document.getElementById("guideModal").classList.add("open");
+  }
+
+  // 종목 상세 3단 서브탭 전환 (차트·타점 / 패턴·검증 / 수급·뉴스)
+  function switchDetailSubTab(subKey) {
+    document.querySelectorAll(".dsub-btn").forEach((b) => b.classList.toggle("active", b.dataset.dsub === subKey));
+    document.querySelectorAll(".dsub-pane").forEach((p) => p.classList.toggle("active", p.id === `dsub-${subKey}`));
+    if (subKey === "chart" && state.selected) setTimeout(() => chart.draw(), 40);
+  }
+  document.querySelectorAll(".dsub-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchDetailSubTab(btn.dataset.dsub));
+  });
+
   document.querySelectorAll(".help-btn, .chip-q").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -555,6 +582,16 @@
       loadMarketNews(btn.dataset.ncat);
     });
   });
+
+  if (document.getElementById("btnRefreshNewsPage")) {
+    document.getElementById("btnRefreshNewsPage").addEventListener("click", () => {
+      refreshGlobalMacro();
+      loadMarketNews(state.currentNewsCat);
+      if (window.AndroidBridge && window.AndroidBridge.showToast) {
+        window.AndroidBridge.showToast("글로벌 지표와 증시 뉴스를 새로고침했습니다.");
+      }
+    });
+  }
 
   // 실시간 새로고침 (장중 캐시 강제 초기화!)
   document.getElementById("btnRefreshIdx").addEventListener("click", () => {
@@ -1957,7 +1994,7 @@
         const st = it.bias === "BULL" ? "background:#ECFDF5;color:#047857;border-color:#A7F3D0;"
           : it.bias === "BEAR" ? "background:#FEF2F2;color:#DC2626;border-color:#FECACA;"
           : "background:#F8FAFC;color:#475569;border-color:#CBD5E1;";
-        return `<span class="tag" style="${st}">${it.name}</span>`;
+        return `<span class="tag-wrap"><span class="tag" style="${st}">${it.name}</span><button class="tag-q" data-shape="${it.name.replace(/"/g, "")}" title="모양 뜻 보기">?</button></span>`;
       }).join("");
     };
 
@@ -1966,9 +2003,9 @@
     const dowClr = dow && dow.bias === "BULL" ? "#047857" : dow && dow.bias === "BEAR" ? "#DC2626" : "#475569";
     const nve = pa.nveTargets;
     const nveHtml = nve
-      ? `<div style="margin-top:6px; padding-top:6px; border-top:1px dashed #DDD6FE; font-size:11px; color:#4C1D95;">
-           <b>📐 일목 ${nve.dir === "UP" ? "상승" : "하락"} N·V·E 계산치:</b>
-           N(ABCD) <b>${nve.N.toLocaleString()}원</b> · V <b>${nve.V.toLocaleString()}원</b> · E <b>${nve.E.toLocaleString()}원</b>
+      ? `<div style="margin-top:6px; padding-top:6px; border-top:1px dashed #DDD6FE; font-size:11px; color:#4C1D95; display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap;">
+           <span><b>📐 일목 ${nve.dir === "UP" ? "상승" : "하락"} N·V·E:</b> N <b>${nve.N.toLocaleString()}</b> · V <b>${nve.V.toLocaleString()}</b> · E <b>${nve.E.toLocaleString()}</b></span>
+           <button class="tag-q" data-shape="NVE" title="일목 N·V·E 설명">?</button>
          </div>`
       : "";
     card.innerHTML = `
@@ -1979,14 +2016,14 @@
       <div style="font-size:12px; font-weight:700; color:${srClr}; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:7px 9px; margin-bottom:8px;">
         ${pa.srStatus}<br>
         <span style="font-size:11px; color:#64748B; font-weight:600;">핵심 지지 ${pa.support1 ? pa.support1.toLocaleString() + "원" : "-"} &nbsp;|&nbsp; 핵심 저항 ${pa.resist1 ? pa.resist1.toLocaleString() + "원" : "-"}</span>
-        ${dow ? `<div style="font-size:11.5px; color:${dowClr}; margin-top:3px;">🌊 ${dow.label} <span style="font-size:10.5px; color:#64748B; font-weight:500;">(차트 [파동·추세] 칩으로 확인)</span></div>` : ""}
+        ${dow ? `<div style="font-size:11.5px; color:${dowClr}; margin-top:4px; display:flex; align-items:center; gap:5px;"><span>🌊 ${dow.label}</span><button class="tag-q" data-shape="다우" title="다우 이론 설명">?</button></div>` : ""}
       </div>
       <div style="margin-bottom:7px;">
-        <div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:3px;">🕯️ 최근 캔들 모양</div>
+        <div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:3px;">🕯️ 최근 캔들 모양 <span style="font-weight:500; color:#94A3B8;">(? 터치 시 뜻 설명)</span></div>
         <div class="sc-meta">${tagHtml(pa.candles, "특이 반전 캔들 없음 (일반 봉)")}</div>
       </div>
       <div style="margin-bottom:9px;">
-        <div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:3px;">📐 클래식 차트 패턴 (이중바닥·H&amp;S·삼각수렴)</div>
+        <div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:3px;">📐 클래식 차트 패턴 <span style="font-weight:500; color:#94A3B8;">(? 터치 시 뜻 설명)</span></div>
         <div class="sc-meta">${tagHtml(pa.chartPatterns, "뚜렷한 클래식 패턴 미형성")}</div>
       </div>
       ${mm ? `
@@ -2008,6 +2045,12 @@
     `;
     const hb = document.getElementById("btnHelpPa");
     if (hb) hb.addEventListener("click", () => openGuideModal("price_action"));
+    card.querySelectorAll("[data-shape]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openShapeGlossary(btn.dataset.shape);
+      });
+    });
   }
 
   function renderDetailBacktest(a) {

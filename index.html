@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>집사러가자</title>
-  <link rel="stylesheet" href="style.css?v=24" />
+  <link rel="stylesheet" href="style.css?v=25" />
 </head>
 <body>
   <!-- 깔끔한 초슬림 상단 바 (기준일 · 버전 · 장중 강제 새로고침) -->
   <header class="app-header" style="padding:8px 14px; justify-content:space-between;">
     <div class="row" style="gap:6px;">
       <span id="hdrDateText" style="font-size:12px; font-weight:700; color:#475569;">실시간 국내 스윙</span>
-      <span class="ver-pill">v21.0</span>
+      <span class="ver-pill">v22.0</span>
     </div>
     <button class="btn btn-sm" id="btnRefreshIdx">실시간 새로고침 ↻</button>
   </header>
@@ -45,45 +45,11 @@
       <div id="marketAdvice" class="idx-meta" style="margin-top:8px; white-space:normal;"></div>
     </div>
 
-    <!-- 오늘의 주도 섹터 / 테마 TOP 6 -->
-    <div class="card">
-      <div class="card-title">
-        <span>🔥 오늘의 주도 섹터 · 테마</span>
-        <div class="row" style="gap:4px;">
-          <button class="news-tab active" data-sectab="industry" style="padding:3px 9px; font-size:11px;">주도 업종</button>
-          <button class="news-tab" data-sectab="theme" style="padding:3px 9px; font-size:11px;">주도 테마</button>
-        </div>
-      </div>
-      <div class="sector-grid" id="sectorGridBox">
-        <div style="grid-column:1/-1; color:#64748B; font-size:12px;">주도 섹터를 불러오는 중...</div>
-      </div>
-    </div>
-
-    <!-- 글로벌 핵심 지표(환율·미증시·반도체) + 실시간 증시 핵심 뉴스 -->
-    <div class="card">
-      <div class="card-title">
-        <span>📰 증시 핵심 뉴스 · 글로벌 지표</span>
-        <span style="font-size:11px; color:#64748B; font-weight:600;">터치 시 원문 보기</span>
-      </div>
-      <div class="macro-grid">
-        <div class="macro-box" id="macUsd"><div class="macro-lbl">원/달러 환율</div><div class="macro-val">...</div><div class="macro-chg">-</div></div>
-        <div class="macro-box" id="macNq"><div class="macro-lbl">미국 나스닥</div><div class="macro-val">...</div><div class="macro-chg">-</div></div>
-        <div class="macro-box" id="macSp"><div class="macro-lbl">S&amp;P 500</div><div class="macro-val">...</div><div class="macro-chg">-</div></div>
-        <div class="macro-box" id="macSox"><div class="macro-lbl">필라델피아 반도체</div><div class="macro-val">...</div><div class="macro-chg">-</div></div>
-      </div>
-      <div class="news-tabs">
-        <button class="news-tab active" data-ncat="mainnews">주요뉴스</button>
-        <button class="news-tab" data-ncat="flashnews">실시간 속보</button>
-        <button class="news-tab" data-ncat="ranknews">많이 본 뉴스</button>
-      </div>
-      <div id="newsListBox" style="font-size:12px; color:#64748B;">증시 뉴스를 불러오는 중...</div>
-    </div>
-
     <div class="card">
       <div class="card-title">🔍 개별 종목 즉시 정밀 분석</div>
       <div class="ac-wrap">
         <div class="row">
-          <input type="text" id="inputSingle" placeholder="종목명 또는 6자리 코드 (예: 삼성, 에코)" autocomplete="off" />
+          <input type="text" id="inputSingle" placeholder="종목명 또는 6자리 코드 (예: 삼성, 빅웨이브)" autocomplete="off" />
           <button class="btn btn-primary" id="btnSingle" style="white-space:nowrap;">분석</button>
         </div>
         <div class="ac-dropdown" id="acDropdown"></div>
@@ -132,6 +98,20 @@
       <div class="prog-wrap">
         <div class="prog-bar" id="progBar"></div>
         <div class="prog-text" id="progText">대기 중</div>
+      </div>
+    </div>
+
+    <!-- 오늘의 주도 섹터 / 테마 TOP 6 -->
+    <div class="card">
+      <div class="card-title">
+        <span>🔥 오늘의 주도 섹터 · 테마</span>
+        <div class="row" style="gap:4px;">
+          <button class="news-tab active" data-sectab="industry" style="padding:3px 9px; font-size:11px;">주도 업종</button>
+          <button class="news-tab" data-sectab="theme" style="padding:3px 9px; font-size:11px;">주도 테마</button>
+        </div>
+      </div>
+      <div class="sector-grid" id="sectorGridBox">
+        <div style="grid-column:1/-1; color:#64748B; font-size:12px;">주도 섹터를 불러오는 중...</div>
       </div>
     </div>
   </section>
@@ -332,6 +312,15 @@
         <div id="dNxtBar" style="display:none; margin-top:7px;"></div>
       </div>
 
+      <!-- 종목 상세 3단 세그먼트 서브탭 (깔끔 정리 · 스크롤 대폭 축소) -->
+      <div class="detail-subtabs">
+        <button class="dsub-btn active" data-dsub="chart">📈 차트 · 타점</button>
+        <button class="dsub-btn" data-dsub="pattern">🕯️ 패턴 · 검증</button>
+        <button class="dsub-btn" data-dsub="supply">🏦 수급 · 뉴스</button>
+      </div>
+
+      <!-- [서브탭 1] 📈 차트 · 타점 · 확률 · 보유대응 -->
+      <div class="dsub-pane active" id="dsub-chart">
       <!-- 보유종목 등록 시 즉시 표시되는 내 보유 현황 카드 + 전용 전략(물타기/불타기 · 전망/주가예상 · 행동지침) -->
       <div class="card" id="dMyHoldingCard" style="display:none; background:#F5F3FF; border-color:#C4B5FD;"></div>
 
@@ -420,7 +409,10 @@
 
       <!-- 🎯 차트매매 관점 상승·하락 확률 & 향후 5~20일 전망 -->
       <div class="card" id="dProbCard"></div>
+      </div><!-- /dsub-chart -->
 
+      <!-- [서브탭 2] 🕯️ 캔들·패턴 · 백테스트 · 점수·미너비니 -->
+      <div class="dsub-pane" id="dsub-pattern">
       <!-- 🕯️ 캔들 모양 · 차트 패턴 · 지지/저항 돌파 · 대칭 하락폭 측정 -->
       <div class="card" id="dPriceActionCard"></div>
 
@@ -444,41 +436,10 @@
         <div id="dBtList" style="font-size:11.5px; color:#475569;"></div>
       </div>
 
-      <!-- 📰 이 종목 실시간 뉴스 (재료 확인) -->
-      <div class="card">
-        <div class="card-title">
-          <span>📰 이 종목 최신 뉴스 (재료 확인)</span>
-          <span style="font-size:11px; color:#64748B; font-weight:600;">터치 시 원문</span>
-        </div>
-        <div id="dStockNewsBox" style="font-size:12px; color:#64748B;">종목 뉴스를 불러오는 중...</div>
-      </div>
-
       <!-- 5대 영역 점수 -->
       <div class="card">
         <div class="card-title">📊 5대 영역 점수 분석 (<span id="dTotalScore">0</span> / 100점)</div>
         <div id="dScoreBars"></div>
-      </div>
-
-      <!-- 외국인·기관·개인 수급 & 거래원/호가 잔량 -->
-      <div class="card">
-        <div class="card-title">
-          <span>🏦 외국인 · 기관 · 개인 수급 (5거래일)</span>
-          <button class="help-btn" data-guide="broker_guide" title="거래원·수급 보는 법">?</button>
-        </div>
-        <div id="dSupSummary" style="font-size:12px; font-weight:700; color:#1E293B; margin-bottom:6px;"></div>
-        <table class="sup-tbl">
-          <thead><tr><th>일자</th><th>외국인</th><th>기관</th><th>개인</th></tr></thead>
-          <tbody id="dSupTbody"></tbody>
-        </table>
-      </div>
-
-      <div class="card">
-        <div class="card-title">
-          <span>🏛️ 실시간 호가 잔량 &amp; 거래원(창구)</span>
-          <button class="help-btn" data-guide="broker_guide" title="거래원 보는 법">?</button>
-        </div>
-        <div id="dOrderBookArea" style="font-size:12px; color:#475569; margin-bottom:8px;">호가 잔량 불러오는 중...</div>
-        <button class="btn btn-sm btn-full" id="btnOpenBroker">네이버 증권 거래원(매수·매도 상위 5개 창구) 바로 보기 ↗</button>
       </div>
 
       <!-- 전문가 핵심 진단 & 미너비니 체크리스트 -->
@@ -496,6 +457,70 @@
         </div>
         <div class="check-grid" id="dMinerviniGrid"></div>
       </div>
+      </div><!-- /dsub-pattern -->
+
+      <!-- [서브탭 3] 🏦 수급 · 체결강도/호가 · 종목뉴스 -->
+      <div class="dsub-pane" id="dsub-supply">
+      <!-- 외국인·기관·개인 수급 & 거래원/호가 잔량 -->
+      <div class="card">
+        <div class="card-title">
+          <span>🏦 외국인 · 기관 · 개인 수급 (5거래일)</span>
+          <button class="help-btn" data-guide="broker_guide" title="거래원·수급 보는 법">?</button>
+        </div>
+        <div id="dSupSummary" style="font-size:12px; font-weight:700; color:#1E293B; margin-bottom:6px;"></div>
+        <table class="sup-tbl">
+          <thead><tr><th>일자</th><th>외국인</th><th>기관</th><th>개인</th></tr></thead>
+          <tbody id="dSupTbody"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>🏛️ 실시간 체결강도 · 호가 잔량 &amp; 거래원</span>
+          <button class="help-btn" data-guide="broker_guide" title="거래원 보는 법">?</button>
+        </div>
+        <div id="dOrderBookArea" style="font-size:12px; color:#475569; margin-bottom:8px;">호가 잔량 불러오는 중...</div>
+        <button class="btn btn-sm btn-full" id="btnOpenBroker">네이버 증권 거래원(매수·매도 상위 5개 창구) 바로 보기 ↗</button>
+      </div>
+
+      <!-- 📰 이 종목 실시간 뉴스 (재료 확인) -->
+      <div class="card">
+        <div class="card-title">
+          <span>📰 이 종목 최신 뉴스 (재료 확인)</span>
+          <span style="font-size:11px; color:#64748B; font-weight:600;">터치 시 원문</span>
+        </div>
+        <div id="dStockNewsBox" style="font-size:12px; color:#64748B;">종목 뉴스를 불러오는 중...</div>
+      </div>
+      </div><!-- /dsub-supply -->
+    </div>
+  </section>
+
+  <!-- TAB 5: 📰 증시 뉴스 · 글로벌 지표 (별도 페이지 분리!) -->
+  <section id="page-news" class="page">
+    <div class="card">
+      <div class="card-title">
+        <span>🌐 글로벌 핵심 지표 (환율 · 미증시 · 반도체)</span>
+        <button class="btn btn-sm" id="btnRefreshNewsPage">새로고침 ↻</button>
+      </div>
+      <div class="macro-grid" style="margin-bottom:0;">
+        <div class="macro-box" id="macUsd"><div class="macro-lbl">원/달러 환율</div><div class="macro-val">...</div><div class="macro-chg">-</div></div>
+        <div class="macro-box" id="macNq"><div class="macro-lbl">미국 나스닥</div><div class="macro-val">...</div><div class="macro-chg">-</div></div>
+        <div class="macro-box" id="macSp"><div class="macro-lbl">S&amp;P 500</div><div class="macro-val">...</div><div class="macro-chg">-</div></div>
+        <div class="macro-box" id="macSox"><div class="macro-lbl">필라델피아 반도체</div><div class="macro-val">...</div><div class="macro-chg">-</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>📰 증시 핵심 뉴스</span>
+        <span style="font-size:11px; color:#64748B; font-weight:600;">터치 시 원문 보기</span>
+      </div>
+      <div class="news-tabs">
+        <button class="news-tab active" data-ncat="mainnews">주요뉴스</button>
+        <button class="news-tab" data-ncat="flashnews">실시간 속보</button>
+        <button class="news-tab" data-ncat="ranknews">많이 본 뉴스</button>
+      </div>
+      <div id="newsListBox" style="font-size:12px; color:#64748B;">증시 뉴스를 불러오는 중...</div>
     </div>
   </section>
 
@@ -510,7 +535,7 @@
     <div class="card" style="margin-top:12px;">
       <div class="card-title">
         <span>⚙️ 앱 정보 · 백업 · API 진단</span>
-        <span class="ver-pill">v21.0</span>
+        <span class="ver-pill">v22.0</span>
       </div>
       <div style="font-size:12px; color:#475569; margin-bottom:10px; line-height:1.6;">
         • GitHub 자동 업데이트 연동됨 (재설치 없이 최신 기능 반영)<br>
@@ -526,12 +551,13 @@
     </div>
   </section>
 
-  <!-- 하단 5탭 내비게이션 -->
+  <!-- 하단 6탭 내비게이션 (뉴스 별도 페이지 분리) -->
   <nav class="bottom-nav">
-    <button class="nav-btn active" data-tab="home"><span class="ico">🏠</span>시장·스캔</button>
-    <button class="nav-btn" data-tab="list"><span class="ico">📊</span>추천종목</button>
-    <button class="nav-btn" data-tab="watch"><span class="ico">⭐</span>관심·보유</button>
-    <button class="nav-btn" data-tab="detail"><span class="ico">📈</span>차트·진단</button>
+    <button class="nav-btn active" data-tab="home"><span class="ico">🏠</span>스캔</button>
+    <button class="nav-btn" data-tab="list"><span class="ico">📊</span>추천</button>
+    <button class="nav-btn" data-tab="watch"><span class="ico">⭐</span>보유</button>
+    <button class="nav-btn" data-tab="detail"><span class="ico">📈</span>차트</button>
+    <button class="nav-btn" data-tab="news"><span class="ico">📰</span>뉴스</button>
     <button class="nav-btn" data-tab="guide"><span class="ico">📖</span>가이드</button>
   </nav>
 
@@ -546,9 +572,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=24"></script>
-  <script src="engine.js?v=24"></script>
-  <script src="chart.js?v=24"></script>
-  <script src="app.js?v=24"></script>
+  <script src="guides.js?v=25"></script>
+  <script src="engine.js?v=25"></script>
+  <script src="chart.js?v=25"></script>
+  <script src="app.js?v=25"></script>
 </body>
 </html>

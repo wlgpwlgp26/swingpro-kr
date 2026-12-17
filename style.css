@@ -948,12 +948,67 @@ table.sup-tbl th {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   cursor: pointer;
+  padding: 2px 0;
+  white-space: nowrap;
 }
-.nav-btn .ico { font-size: 18px; }
+.nav-btn .ico { font-size: 17px; }
 .nav-btn.active { color: #2563EB; }
+
+/* 종목 상세 3단 세그먼트 서브탭 (스크롤 대폭 축소 · 깔끔 정리) */
+.detail-subtabs {
+  display: flex;
+  gap: 6px;
+  background: #E8EEF5;
+  padding: 4px;
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+.dsub-btn {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 8px 4px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.dsub-btn.active {
+  background: #FFFFFF;
+  color: #1D4ED8;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+.dsub-pane { display: none; }
+.dsub-pane.active { display: block; }
+
+/* 캔들/패턴 태그 옆 초소형 ? 설명 버튼 */
+.tag-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.tag-q {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #475569;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+}
+.tag-q:active { background: #EFF6FF; color: #2563EB; border-color: #93C5FD; }
 
 /* 가이드 팝업 모달 (화이트 프리미엄) */
 .modal-backdrop {
