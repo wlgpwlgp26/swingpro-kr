@@ -1564,6 +1564,192 @@
 
   document.getElementById("btnPortBt").addEventListener("click", () => openPortfolioBacktestModal("MCAP"));
 
+  // ⚖️ 후보 종목 1:1 비교 (VS 비교 모드)
+  async function ensureFullAnalysis(codeOrQuery) {
+    const q = String(codeOrQuery || "").trim();
+    if (!q) return null;
+    const cached = state.byCode.get(q.toUpperCase());
+    if (cached && !cached.isSnapshot && cached.rows && cached.rows.length && cached.supply && cached.fundamental) {
+      return cached;
+    }
+    const meta = cached ? cached.meta : await window.SwingEngine.searchSingleStock(q);
+    if (!meta) return null;
+    const [rows, sup, fnd] = await Promise.all([
+      cached && cached.rows && cached.rows.length ? Promise.resolve(cached.rows) : window.SwingEngine.fetchOhlcv(meta.code, 460),
+      cached && cached.supply ? Promise.resolve(cached.supply) : window.SwingEngine.fetchSupplyDemand(meta.code),
+      cached && cached.fundamental ? Promise.resolve(cached.fundamental) : window.SwingEngine.fetchFundamentals(meta.code)
+    ]);
+    if (!rows || rows.length < 5) return null;
+    let rs = cached && cached.rsRating ? cached.rsRating : 50;
+    if (!cached || !cached.rsRating) {
+      const kp = state.kospiRows && state.kospiRows.length ? state.kospiRows : await window.SwingEngine.fetchOhlcv("KOSPI", 460);
+      const diff = window.SwingEngine.computeRsRawScore(rows) - (kp ? window.SwingEngine.computeRsRawScore(kp) : 0);
+      rs = Math.max(1, Math.min(99, Math.round(50 + diff * 1.1)));
+    }
+    const full = window.SwingEngine.analyzeStock(meta, rows, rs, sup, fnd, {
+      leadingSector: state.leadingSectorMap.get(meta.code) || null
+    });
+    state.byCode.set(meta.code, full);
+    const idx = state.allResults.findIndex((x) => x.meta.code === meta.code);
+    if (idx >= 0) state.allResults[idx] = full; else state.allResults.unshift(full);
+    return full;
+  }
+
+  function getCompareCandidateList() {
+    const map = new Map();
+    const add = (code, name, score) => {
+      if (!code || map.has(code)) return;
+      map.set(code, { code, name: name || code, score: score || 0 });
+    };
+    state.filtered.slice(0, 40).forEach((r) => add(r.meta.code, r.meta.name, r.totalScore));
+    state.allResults.slice(0, 40).forEach((r) => add(r.meta.code, r.meta.name, r.totalScore));
+    state.holdings.forEach((h) => add(h.code, h.name, 0));
+    state.watchlist.forEach((w) => add(w.code, w.name, w.score));
+    return [...map.values()];
+  }
+
+  async function openCompareModal(codeA, codeB) {
+    const cands = getCompareCandidateList();
+    let selA = codeA || (cands[0] && cands[0].code) || "";
+    let selB = codeB || (cands.find((x) => x.code !== selA) && cands.find((x) => x.code !== selA).code) || "";
+
+    const modal = document.getElementById("guideModal");
+    document.getElementById("modalTitle").textContent = "⚖️ 후보 종목 1:1 정밀 비교 (VS)";
+    const optsHtml = (selectedCode) => cands.length
+      ? cands.map((c) => `<option value="${c.code}" ${c.code === selectedCode ? "selected" : ""}>${c.name}${c.score ? ` (${c.score}점)` : ""}</option>`).join("")
+      : `<option value="">종목 검색으로 추가</option>`;
+
+    document.getElementById("modalBody").innerHTML = `
+      <div class="row" style="gap:6px; margin-bottom:6px;">
+        <select id="cmpSelA" style="flex:1; font-size:12px;">${optsHtml(selA)}</select>
+        <span style="font-weight:900; color:#6D28D9; font-size:12px;">VS</span>
+        <select id="cmpSelB" style="flex:1; font-size:12px;">${optsHtml(selB)}</select>
+      </div>
+      <div class="row" style="gap:5px; margin-bottom:10px;">
+        <input type="text" id="cmpAddInput" placeholder="다른 종목명/코드 직접 입력 → B에 비교" style="flex:1; font-size:12px; padding:6px 8px;" />
+        <button class="btn btn-sm btn-primary" id="cmpAddBtn" style="white-space:nowrap;">비교적용</button>
+      </div>
+      <div id="cmpResultArea" style="text-align:center; padding:18px 6px; color:#64748B; font-size:12px;">두 종목의 정밀 지표를 비교하는 중...</div>
+    `;
+    modal.classList.add("open");
+
+    async function renderComparison(cA, cB) {
+      const area = document.getElementById("cmpResultArea");
+      if (!cA || !cB || cA === cB) {
+        area.innerHTML = `<div style="padding:16px; color:#64748B;">서로 다른 두 종목을 선택하거나 위 검색창에 비교할 종목을 입력해 주세요.</div>`;
+        return;
+      }
+      area.innerHTML = `<div style="padding:18px; color:#64748B;">두 종목의 시세·수급·실적·1년 백테스트를 정밀 비교 중...</div>`;
+      const [a, b] = await Promise.all([ensureFullAnalysis(cA), ensureFullAnalysis(cB)]);
+      if (!a || !b) {
+        area.innerHTML = `<div style="padding:16px; color:#E11D48;">종목 데이터를 불러오지 못했습니다. 종목명이나 코드를 확인해 주세요.</div>`;
+        return;
+      }
+
+      const btOpt = (st) => ({
+        mode: "TRAIL", feePct: 0.45, entryTiming: "NEXT_OPEN", useMarketFilter: true,
+        marketFilterMap: state.marketFilterMaps ? (state.marketFilterMaps[st.meta.market === "KOSDAQ" ? "KOSDAQ" : "KOSPI"] || state.marketFilterMaps.KOSPI) : null
+      });
+      const btA = window.SwingEngine.runSwingBacktest(a.rows, a.ind, btOpt(a));
+      const btB = window.SwingEngine.runSwingBacktest(b.rows, b.ind, btOpt(b));
+
+      let winsA = 0, winsB = 0;
+      const row = (label, txtA, txtB, numA, numB, lowerBetter = false) => {
+        let win = 0; // 1 = A, 2 = B
+        if (numA !== null && numB !== null && isFinite(numA) && isFinite(numB) && numA !== numB) {
+          win = lowerBetter ? (numA < numB ? 1 : 2) : (numA > numB ? 1 : 2);
+          if (win === 1) winsA++; else winsB++;
+        }
+        const stA = win === 1 ? "background:#ECFDF5; color:#047857; font-weight:800;" : "";
+        const stB = win === 2 ? "background:#ECFDF5; color:#047857; font-weight:800;" : "";
+        return `<tr>
+          <td style="font-weight:700; color:#475569; background:#F8FAFC; text-align:left; padding:6px;">${label}</td>
+          <td style="padding:6px; ${stA}">${win === 1 ? "🏆 " : ""}${txtA}</td>
+          <td style="padding:6px; ${stB}">${win === 2 ? "🏆 " : ""}${txtB}</td>
+        </tr>`;
+      };
+
+      const supA = a.instMcapPct !== null && a.instMcapPct !== undefined ? a.instMcapPct : (a.supply ? (a.supply.foreign5dEok + a.supply.organ5dEok) / 100 : null);
+      const supB = b.instMcapPct !== null && b.instMcapPct !== undefined ? b.instMcapPct : (b.supply ? (b.supply.foreign5dEok + b.supply.organ5dEok) / 100 : null);
+      const supTxt = (st) => st.instMcapPct !== null && st.instMcapPct !== undefined
+        ? `시총 ${st.instMcapPct >= 0 ? "+" : ""}${st.instMcapPct.toFixed(2)}%`
+        : (st.supply ? st.supply.summaryText : "-");
+      const fundTxt = (st) => {
+        if (!st.fundamental || !st.fundamental.latestQuarter) return "미확인";
+        const y = st.fundamental.opIncomeYoy !== null ? `영익 ${st.fundamental.opIncomeYoy >= 0 ? "+" : ""}${st.fundamental.opIncomeYoy}%` : "";
+        return `${st.isMineFree === false ? "💣주의" : "안전✅"} ${y}`.trim();
+      };
+      const fundNum = (st) => (st.isMineFree === false ? -999 : (st.fundamental && st.fundamental.opIncomeYoy !== null ? st.fundamental.opIncomeYoy : 0));
+
+      const rowsHtml = [
+        row("종합 점수", `${a.grade} (${a.totalScore}점)`, `${b.grade} (${b.totalScore}점)`, a.totalScore, b.totalScore),
+        row("전략 · 주봉", `${a.strategyType} · ${a.weeklyBull ? "MTF✅" : "조정"}`, `${b.strategyType} · ${b.weeklyBull ? "MTF✅" : "조정"}`, a.weeklyBull ? 1 : 0, b.weeklyBull ? 1 : 0),
+        row("오닐 RS", `${a.rsRating} (고점 ${a.dist52wHigh}%)`, `${b.rsRating} (고점 ${b.dist52wHigh}%)`, a.rsRating, b.rsRating),
+        row("미너비니", `${a.minerviniPassed}/8${a.isVcp ? " · VCP" : ""}`, `${b.minerviniPassed}/8${b.isVcp ? " · VCP" : ""}`, a.minerviniPassed + (a.isVcp ? 0.5 : 0), b.minerviniPassed + (b.isVcp ? 0.5 : 0)),
+        row("손절 리스크", `-${a.tradePlan.riskPct}%`, `-${b.tradePlan.riskPct}%`, a.tradePlan.riskPct, b.tradePlan.riskPct, true),
+        row("1년 백테스트", `${btA.cumReturnPct >= 0 ? "+" : ""}${btA.cumReturnPct}% (PF ${btA.profitFactor})`, `${btB.cumReturnPct >= 0 ? "+" : ""}${btB.cumReturnPct}% (PF ${btB.profitFactor})`, btA.cumReturnPct, btB.cumReturnPct),
+        row("백테스트 MDD", `-${btA.mddPct}% (승률 ${btA.winRate}%)`, `-${btB.mddPct}% (승률 ${btB.winRate}%)`, btA.mddPct, btB.mddPct, true),
+        row("5일 수급강도", supTxt(a), supTxt(b), supA, supB),
+        row("재무 건전성", fundTxt(a), fundTxt(b), fundNum(a), fundNum(b)),
+        row("거래대금", `${Math.round(a.tradingValueEok).toLocaleString()}억`, `${Math.round(b.tradingValueEok).toLocaleString()}억`, a.tradingValueEok, b.tradingValueEok)
+      ].join("");
+
+      const winner = winsA > winsB ? a : winsB > winsA ? b : (a.totalScore >= b.totalScore ? a : b);
+      const safer = a.tradePlan.riskPct <= b.tradePlan.riskPct ? a : b;
+      const verdictTxt = winsA === winsB
+        ? `두 종목이 <b>${winsA}:${winsB}</b>로 팽팽합니다! 짧은 손절이 중요하면 <b>${safer.meta.name}</b>(-${safer.tradePlan.riskPct}%), 종합 점수는 <b>${winner.meta.name}</b>(${winner.totalScore}점)이 우위입니다.`
+        : `<b>${winner.meta.name}</b>이(가) <b>${Math.max(winsA, winsB)} : ${Math.min(winsA, winsB)}</b>로 우세합니다!${safer.meta.code !== winner.meta.code ? ` (단, 손절 부담은 <b>${safer.meta.name}</b> -${safer.tradePlan.riskPct}%가 더 짧습니다.)` : " (추세·손절 리스크 모두 유리)"}`;
+
+      area.innerHTML = `
+        <div style="background:#F5F3FF; border:1px solid #DDD6FE; border-radius:8px; padding:8px 10px; font-size:12px; color:#4C1D95; text-align:left; margin-bottom:8px; line-height:1.5;">
+          🏆 <b>1:1 종합 판정:</b> ${verdictTxt}
+        </div>
+        <table class="sup-tbl" style="font-size:11.5px; margin-bottom:10px;">
+          <thead>
+            <tr>
+              <th style="width:26%; text-align:left;">항목</th>
+              <th style="width:37%;">${a.meta.name}<br><span style="font-size:10px; font-weight:500;">${Math.round(a.meta.closePrice).toLocaleString()}원</span></th>
+              <th style="width:37%;">${b.meta.name}<br><span style="font-size:10px; font-weight:500;">${Math.round(b.meta.closePrice).toLocaleString()}원</span></th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+        <div class="row" style="gap:6px;">
+          <button class="btn btn-sm" id="btnCmpGoA" style="flex:1;">📈 ${a.meta.name} 차트</button>
+          <button class="btn btn-sm" id="btnCmpGoB" style="flex:1;">📈 ${b.meta.name} 차트</button>
+        </div>
+      `;
+      document.getElementById("btnCmpGoA").addEventListener("click", () => { modal.classList.remove("open"); selectStock(a); switchTab("detail"); });
+      document.getElementById("btnCmpGoB").addEventListener("click", () => { modal.classList.remove("open"); selectStock(b); switchTab("detail"); });
+    }
+
+    const selAEl = document.getElementById("cmpSelA");
+    const selBEl = document.getElementById("cmpSelB");
+    selAEl.addEventListener("change", () => renderComparison(selAEl.value, selBEl.value));
+    selBEl.addEventListener("change", () => renderComparison(selAEl.value, selBEl.value));
+    document.getElementById("cmpAddBtn").addEventListener("click", async () => {
+      const q = document.getElementById("cmpAddInput").value.trim();
+      if (!q) return;
+      const found = await ensureFullAnalysis(q);
+      if (!found) { alert(`'${q}' 종목을 찾을 수 없습니다.`); return; }
+      if (![...selBEl.options].some((o) => o.value === found.meta.code)) {
+        const opt = new Option(`${found.meta.name} (${found.totalScore}점)`, found.meta.code);
+        selBEl.add(opt, 0);
+        selAEl.add(new Option(`${found.meta.name} (${found.totalScore}점)`, found.meta.code), 0);
+      }
+      selBEl.value = found.meta.code;
+      document.getElementById("cmpAddInput").value = "";
+      renderComparison(selAEl.value, selBEl.value);
+    });
+
+    renderComparison(selA, selB);
+  }
+
+  document.getElementById("btnOpenCompare").addEventListener("click", () => openCompareModal());
+  document.getElementById("btnDetailCompare").addEventListener("click", () => {
+    if (state.selected) openCompareModal(state.selected.meta.code);
+  });
+
   document.getElementById("btnShareList").addEventListener("click", () => {
     if (!state.filtered.length) return alert("공유할 추천 종목이 없습니다.");
     const lines = ["[집사러가자 스윙 추천 종목 TOP 15]"];
