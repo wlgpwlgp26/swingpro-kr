@@ -87,8 +87,12 @@
     return parseNum(s);
   }
 
+  function isValidKrxCode(code) {
+    return typeof code === "string" && /^[0-9A-Za-z]{6}$/.test(code.trim());
+  }
+
   function isExcludedStock(code, name, excludePref) {
-    if (!code || code.length !== 6 || !/^\d{6}$/.test(code)) return true;
+    if (!isValidKrxCode(code)) return true;
     const up = (name || "").toUpperCase();
     const bad = [
       "스팩", "SPAC", "리츠", "REIT", "인프라", "맥쿼리", "ETN", "ETF",
@@ -175,47 +179,75 @@
   }
 
   async function fetchBasicMeta(code) {
+    const cleanCode = String(code || "").trim().toUpperCase();
+    if (!isValidKrxCode(cleanCode)) return null;
     try {
-      const d = JSON.parse(await nativeHttpGet(`https://m.stock.naver.com/api/stock/${code}/basic`));
-      const name = d.stockName || code;
+      const d = JSON.parse(await nativeHttpGet(`https://m.stock.naver.com/api/stock/${encodeURIComponent(cleanCode)}/basic`));
+      if (!d || (!d.stockName && !d.itemCode && !d.closePrice)) return null;
+      const name = d.stockName || cleanCode;
       const mktRaw = String((d.stockExchangeType && d.stockExchangeType.nameEng) || "KOSPI").toUpperCase();
-      const market = mktRaw.includes("KOSDAQ") ? "KOSDAQ" : "KOSPI";
+      const market = mktRaw.includes("KOSDAQ") ? "KOSDAQ" : mktRaw.includes("KONEX") ? "KONEX" : "KOSPI";
       const closePrice = parseNum(d.closePrice);
       const changeRate = parseNum(d.fluctuationsRatio);
       let mcap = 0, tval = 0, vol = 0;
       try {
-        const it = JSON.parse(await nativeHttpGet(`https://m.stock.naver.com/api/stock/${code}/integration`));
+        const it = JSON.parse(await nativeHttpGet(`https://m.stock.naver.com/api/stock/${encodeURIComponent(cleanCode)}/integration`));
         for (const info of (it.totalInfos || [])) {
           if (info.code === "marketValue") mcap = parseKoreanAmountEok(info.value);
           else if (info.code === "accumulatedTradingValue") tval = parseKoreanAmountEok(info.value);
           else if (info.code === "accumulatedTradingVolume") vol = Math.round(parseNum(info.value));
         }
       } catch (_) {}
-      return { code, name, market, closePrice, changeRate, marketCapEok: mcap, tradingValueEok: tval, volume: vol };
+      return { code: cleanCode, name, market, closePrice, changeRate, marketCapEok: mcap, tradingValueEok: tval, volume: vol };
     } catch (_) {
       return null;
     }
   }
 
-  async function searchAutocomplete(query, limit = 6) {
+  async function searchAutocomplete(query, limit = 12) {
     const q = (query || "").trim();
     if (!q) return [];
-    try {
-      const url = `https://ac.stock.naver.com/ac?q=${encodeURIComponent(q)}&target=stock`;
+
+    async function fetchAc(keyword) {
+      const url = `https://ac.stock.naver.com/ac?q=${encodeURIComponent(keyword)}&target=stock,etf,etn`;
       const data = JSON.parse(await nativeHttpGet(url));
       const out = [];
+      const seen = new Set();
       for (const it of (data.items || [])) {
-        const code = String(it.code || "").trim();
-        if (it.nationCode === "KOR" && it.category === "stock" && /^\d{6}$/.test(code)) {
+        const code = String(it.code || "").trim().toUpperCase();
+        const isKor = it.nationCode === "KOR" || String(it.url || "").startsWith("/domestic/stock/");
+        if (isKor && isValidKrxCode(code) && !seen.has(code)) {
+          seen.add(code);
           out.push({
             code,
             name: it.name || code,
             market: it.typeName || it.typeCode || "국내"
           });
-          if (out.length >= limit) break;
         }
       }
       return out;
+    }
+
+    try {
+      let list = await fetchAc(q);
+      const compact = q.replace(/\s+/g, "");
+      if (!list.length && compact && compact !== q) {
+        list = await fetchAc(compact);
+      }
+      // 6자리 영숫자 코드 직접 입력 시 자동완성에 없으면 기본 메타 조회로 보강
+      if (!list.length && isValidKrxCode(compact)) {
+        const direct = await fetchBasicMeta(compact);
+        if (direct) list.push({ code: direct.code, name: direct.name, market: direct.market });
+      }
+      // 정확 일치 → 앞부분 일치 → 일반 일치 순 정렬
+      const qLow = compact.toLowerCase();
+      list.sort((a, b) => {
+        const aName = a.name.replace(/\s+/g, "").toLowerCase();
+        const bName = b.name.replace(/\s+/g, "").toLowerCase();
+        const rank = (nm, cd) => (nm === qLow || cd.toLowerCase() === qLow) ? 0 : nm.startsWith(qLow) ? 1 : 2;
+        return rank(aName, a.code) - rank(bName, b.code);
+      });
+      return list.slice(0, limit);
     } catch (_) {
       return [];
     }
@@ -224,18 +256,22 @@
   async function searchSingleStock(query) {
     const q = (query || "").trim();
     if (!q) return null;
-    if (/^\d{6}$/.test(q)) {
-      const m = await fetchBasicMeta(q);
+    const compact = q.replace(/\s+/g, "").toUpperCase();
+    if (isValidKrxCode(compact)) {
+      const m = await fetchBasicMeta(compact);
       if (m) return m;
     }
     try {
-      const url = `https://ac.stock.naver.com/ac?q=${encodeURIComponent(q)}&target=stock`;
-      const data = JSON.parse(await nativeHttpGet(url));
-      for (const it of (data.items || [])) {
-        if (it.nationCode === "KOR" && it.category === "stock" && /^\d{6}$/.test(String(it.code || ""))) {
-          const m = await fetchBasicMeta(String(it.code));
-          if (m) return m;
-        }
+      const list = await searchAutocomplete(q, 15);
+      for (const it of list) {
+        const m = await fetchBasicMeta(it.code);
+        if (m) return m;
+        // basic API가 일시 실패해도 자동완성 메타로 폴백 (일봉에서 가격 자동 보강)
+        return {
+          code: it.code, name: it.name,
+          market: String(it.market || "").includes("코스닥") ? "KOSDAQ" : "KOSPI",
+          closePrice: 0, changeRate: 0, marketCapEok: 0, tradingValueEok: 0, volume: 0
+        };
       }
     } catch (_) {}
     return null;
@@ -464,7 +500,8 @@
 
     const info = {
       code, latestQuarter: "", revenueYoy: null, opIncomeYoy: null,
-      isProfitable: null, summaryText: "실적 미확인"
+      isProfitable: null, debtRatio: null, roe: null, lossStreak: 0,
+      mineRisks: [], isMineFree: true, summaryText: "실적 미확인"
     };
     try {
       const data = JSON.parse(await nativeHttpGet(`https://m.stock.naver.com/api/stock/${code}/finance/quarter`));
@@ -476,7 +513,7 @@
       keys.sort();
 
       function getRowMap(title) {
-        const r = rows.find((x) => x.title === title);
+        const r = rows.find((x) => x.title === title || (x.title && x.title.includes(title)));
         const out = {};
         if (!r || !r.columns) return out;
         for (const [k, v] of Object.entries(r.columns)) {
@@ -492,6 +529,8 @@
 
       const revMap = getRowMap("매출액");
       const opMap = getRowMap("영업이익");
+      const debtMap = getRowMap("부채비율");
+      const roeMap = getRowMap("ROE");
       const validKeys = keys.filter((k) => opMap[k] !== null && opMap[k] !== undefined || (revMap[k] !== null && revMap[k] !== undefined));
       if (!validKeys.length) return info;
 
@@ -514,9 +553,35 @@
       info.opIncomeYoy = calcGrowth(opMap);
       if (opMap[latestK] !== null && opMap[latestK] !== undefined) info.isProfitable = opMap[latestK] > 0;
 
+      // 최근 부채비율 · ROE · 연속 영업적자 분기 수 (한국장 지뢰 회피 필터)
+      for (let idx = validKeys.length - 1; idx >= 0; idx--) {
+        const k = validKeys[idx];
+        if (info.debtRatio === null && debtMap[k] !== null && debtMap[k] !== undefined) info.debtRatio = Math.round(debtMap[k] * 10) / 10;
+        if (info.roe === null && roeMap[k] !== null && roeMap[k] !== undefined) info.roe = Math.round(roeMap[k] * 10) / 10;
+      }
+      let lossStreak = 0;
+      for (let idx = validKeys.length - 1; idx >= 0; idx--) {
+        const v = opMap[validKeys[idx]];
+        if (v === null || v === undefined) continue;
+        if (v < 0) lossStreak++;
+        else break;
+      }
+      info.lossStreak = lossStreak;
+
+      const mines = [];
+      if (lossStreak >= 3) mines.push(`${lossStreak}분기 연속 영업적자`);
+      else if (info.isProfitable === false) mines.push("최근 분기 영업적자");
+      if (info.debtRatio !== null && info.debtRatio >= 250) mines.push(`고부채 위험(${info.debtRatio}%)`);
+      else if (info.debtRatio !== null && info.debtRatio >= 200) mines.push(`부채비율 주의(${info.debtRatio}%)`);
+      if (info.roe !== null && info.roe < 0) mines.push(`ROE 음수(${info.roe}%)`);
+      info.mineRisks = mines;
+      info.isMineFree = mines.length === 0;
+
       const parts = [];
       if (info.revenueYoy !== null) parts.push(`매출 ${info.revenueYoy >= 0 ? "+" : ""}${info.revenueYoy.toFixed(1)}%`);
       if (info.opIncomeYoy !== null) parts.push(`영익 ${info.opIncomeYoy >= 0 ? "+" : ""}${info.opIncomeYoy.toFixed(1)}%`);
+      if (info.debtRatio !== null) parts.push(`부채 ${info.debtRatio}%`);
+      if (info.roe !== null) parts.push(`ROE ${info.roe}%`);
       if (info.isProfitable === false) parts.push("적자");
       info.summaryText = `[${info.latestQuarter}] ` + (parts.length ? parts.join(" / ") : "집계중");
       _fundCache.set(code, { ts: now, info });
@@ -689,7 +754,68 @@
     ind.volRatio20 = vol.map((v, i) => (ind.volMa20[i] > 0 ? v / ind.volMa20[i] : 1));
     ind.high52w = rollingMax(high, Math.min(252, n));
     ind.low52w = rollingMin(low, Math.min(252, n));
+
+    // OBV (거래량 누계) & 20일 OBV 신고가 + 당일 종가강도(DCR)
+    const obv = new Array(n).fill(0);
+    for (let i = 1; i < n; i++) {
+      if (close[i] > close[i - 1]) obv[i] = obv[i - 1] + vol[i];
+      else if (close[i] < close[i - 1]) obv[i] = obv[i - 1] - vol[i];
+      else obv[i] = obv[i - 1];
+    }
+    ind.obv = obv;
+    ind.obvHigh20 = rollingMax(obv, 20);
+    ind.dcr = rows.map((r) => (r.high > r.low ? (r.close - r.low) / (r.high - r.low) : 0.5));
     return ind;
+  }
+
+  // 일봉 → 주봉(ISO 주간) 리샘플링 & 주봉 MTF 추세 판정 (추가 네트워크 요청 없음)
+  function computeWeeklyTrend(rows) {
+    const out = { weeklyBull: false, wClose: 0, wMa10: 0, wMa30: 0, wSlope30: 0, weeks: 0 };
+    if (!rows || rows.length < 50) return out;
+    const weekly = [];
+    let curWeekKey = "", curBar = null;
+    for (const r of rows) {
+      if (!r.date || r.date.length < 10) continue;
+      const dt = new Date(r.date + "T00:00:00");
+      if (isNaN(dt.getTime())) continue;
+      // 월요일 기준 주차 키 계산
+      const day = dt.getDay();
+      const diffToMon = (day === 0 ? -6 : 1 - day);
+      const mon = new Date(dt.getTime() + diffToMon * 86400000);
+      const key = `${mon.getFullYear()}-${mon.getMonth() + 1}-${mon.getDate()}`;
+      if (key !== curWeekKey) {
+        if (curBar) weekly.push(curBar);
+        curWeekKey = key;
+        curBar = { open: r.open, high: r.high, low: r.low, close: r.close, volume: r.volume };
+      } else {
+        if (r.high > curBar.high) curBar.high = r.high;
+        if (r.low < curBar.low) curBar.low = r.low;
+        curBar.close = r.close;
+        curBar.volume += r.volume;
+      }
+    }
+    if (curBar) weekly.push(curBar);
+    const wn = weekly.length;
+    out.weeks = wn;
+    if (wn < 12) return out;
+
+    const wCloses = weekly.map((w) => w.close);
+    const wMa10Arr = sma(wCloses, 10);
+    const wMa30Arr = sma(wCloses, Math.min(30, wn));
+    const last = wn - 1;
+    const wClose = wCloses[last];
+    const wMa10 = wMa10Arr[last] ?? wClose;
+    const wMa30 = wMa30Arr[last] ?? wMa10;
+    const prevIdx = Math.max(0, last - 4);
+    const prevMa30 = wMa30Arr[prevIdx] ?? wMa30;
+    const wSlope30 = prevMa30 > 0 ? ((wMa30 - prevMa30) / prevMa30) * 100 : 0;
+
+    out.wClose = wClose;
+    out.wMa10 = wMa10;
+    out.wMa30 = wMa30;
+    out.wSlope30 = Math.round(wSlope30 * 100) / 100;
+    out.weeklyBull = wClose > wMa10 && wMa10 > wMa30 && wSlope30 >= -0.2;
+    return out;
   }
 
   function computeRsRawScore(rows) {
@@ -766,7 +892,7 @@
     return Math.round(price / step) * step;
   }
 
-  function analyzeStock(meta, rows, rsRating = 50, supply = null, fundamental = null) {
+  function analyzeStock(meta, rows, rsRating = 50, supply = null, fundamental = null, extraCtx = null) {
     const ind = computeIndicators(rows);
     const n = rows.length;
     const i = n - 1;
@@ -780,6 +906,7 @@
     const tvalEok = m.tradingValueEok > 0 ? m.tradingValueEok : (close * last.volume) / 1e8;
 
     const ma5 = ind.ma5[i] ?? close;
+    const ma10 = ind.ma10[i] ?? ma5;
     const ma20 = ind.ma20[i] ?? close;
     const ma50 = ind.ma50[i] ?? ma20;
     const ma60 = ind.ma60[i] ?? ma50;
@@ -787,6 +914,10 @@
     const ma200 = ind.ma200[i] ?? ma150;
     const ma200Prev20 = ind.ma200[Math.max(0, i - 20)] ?? ind.ma60[Math.max(0, i - 20)] ?? ma200;
     const ma200Rising = ma200 > ma200Prev20;
+
+    // 주봉-일봉 MTF 추세
+    const weekly = computeWeeklyTrend(rows);
+    const weeklyBull = weekly.weeklyBull;
 
     const high52 = ind.high52w[i] ?? close;
     const low52 = ind.low52w[i] ?? close;
@@ -819,28 +950,86 @@
       else { stage = 3; stageLabel = "3단계 (고점 횡보/분배)"; }
     }
 
-    // VCP 탐지
-    let isVcp = false, vcpC = [0, 0, 0], vcpDry = false, vcpPivot = last.high;
-    if (n >= 60) {
-      function segRange(s, e) {
-        let hi = -Infinity, lo = Infinity;
-        for (let k = s; k < e; k++) {
-          if (rows[k].high > hi) hi = rows[k].high;
-          if (rows[k].low < lo) lo = rows[k].low;
-        }
-        return hi > 0 ? Math.round(((hi - lo) / hi) * 1000) / 10 : 0;
+    // 동적 피벗(ZigZag) 기반 정밀 VCP 탐지 (최근 65거래일 실제 스윙 고점·저점 수축 파동 측정)
+    let isVcp = false, vcpC = [0, 0, 0], vcpDry = false, vcpPivot = last.high, vcpWaves = 0;
+    if (n >= 65) {
+      const startW = n - 65;
+      // 1) 3봉 좌우 프랙탈 피벗 고점·저점 탐색 후 교대(ZigZag) 정리
+      const rawPivots = [];
+      for (let k = startW + 2; k < n - 2; k++) {
+        const isHi = rows[k].high >= rows[k - 1].high && rows[k].high >= rows[k - 2].high &&
+                     rows[k].high >= rows[k + 1].high && rows[k].high >= rows[k + 2].high;
+        const isLo = rows[k].low <= rows[k - 1].low && rows[k].low <= rows[k - 2].low &&
+                     rows[k].low <= rows[k + 1].low && rows[k].low <= rows[k + 2].low;
+        if (isHi) rawPivots.push({ idx: k, type: "H", price: rows[k].high });
+        else if (isLo) rawPivots.push({ idx: k, type: "L", price: rows[k].low });
       }
-      const b = n - 55;
-      const c1 = segRange(b, b + 22), c2 = segRange(b + 22, b + 40), c3 = segRange(b + 40, n);
-      vcpC = [c1, c2, c3];
+      // 연속된 같은 타입 피벗은 더 극단값으로 병합
+      const zz = [];
+      for (const p of rawPivots) {
+        if (!zz.length) { zz.push(p); continue; }
+        const top = zz[zz.length - 1];
+        if (top.type === p.type) {
+          if ((p.type === "H" && p.price > top.price) || (p.type === "L" && p.price < top.price)) {
+            zz[zz.length - 1] = p;
+          }
+        } else {
+          zz.push(p);
+        }
+      }
+      // H -> L 하락 수축 파동(Contraction) 추출
+      const contractions = [];
+      for (let k = 0; k < zz.length - 1; k++) {
+        if (zz[k].type === "H" && zz[k + 1].type === "L") {
+          const depth = zz[k].price > 0 ? Math.round(((zz[k].price - zz[k + 1].price) / zz[k].price) * 1000) / 10 : 0;
+          if (depth >= 2.0) contractions.push({ hi: zz[k].price, lo: zz[k + 1].price, depth });
+        }
+      }
+      // 마지막 최근 10일 변동폭을 마지막 수축 파동으로 보강
+      let rHi = -Infinity, rLo = Infinity;
+      for (let k = n - 10; k < n; k++) {
+        if (rows[k].high > rHi) rHi = rows[k].high;
+        if (rows[k].low < rLo) rLo = rows[k].low;
+      }
+      const lastRange = rHi > 0 ? Math.round(((rHi - rLo) / rHi) * 1000) / 10 : 0;
+
       const vMa50 = ind.volMa50[i] || 0;
       let vPre = 0; for (let k = n - 11; k < n - 1; k++) vPre += rows[k].volume;
       vPre /= 10;
       vcpDry = vMa50 > 0 && vPre < vMa50 * 0.85;
       let piv = 0; for (let k = n - 21; k < n - 1; k++) if (rows[k].high > piv) piv = rows[k].high;
       vcpPivot = piv || last.high;
-      const prog = (c1 >= c2 * 1.05 && c2 >= c3 * 1.05 && c3 <= 15) || (c1 >= 14 && c3 <= 10.5 && c3 < c1 * 0.65 && c3 < c2 * 0.95);
-      isVcp = prog && close >= vcpPivot * 0.9 && (vcpDry || ind.volRatio20[i] >= 1.5);
+
+      if (contractions.length >= 2) {
+        const recent = contractions.slice(-3);
+        const depths = recent.map((c) => c.depth);
+        if (depths.length === 2 && lastRange < depths[1]) depths.push(lastRange);
+        vcpC = depths;
+        vcpWaves = depths.length;
+        const firstD = depths[0], lastD = depths[depths.length - 1];
+        let tightening = true;
+        for (let k = 1; k < depths.length; k++) {
+          if (depths[k] > depths[k - 1] * 0.92) { tightening = false; break; }
+        }
+        const prog = tightening && firstD >= 8.0 && lastD <= 12.0 && lastD < firstD * 0.72;
+        isVcp = prog && close >= vcpPivot * 0.90 && (vcpDry || ind.volRatio20[i] >= 1.5);
+      } else {
+        // 피벗이 적은 완만한 수축은 기존 3구간 폴백
+        function segRange(s, e) {
+          let hi = -Infinity, lo = Infinity;
+          for (let k = s; k < e; k++) {
+            if (rows[k].high > hi) hi = rows[k].high;
+            if (rows[k].low < lo) lo = rows[k].low;
+          }
+          return hi > 0 ? Math.round(((hi - lo) / hi) * 1000) / 10 : 0;
+        }
+        const b = n - 55;
+        const c1 = segRange(b, b + 22), c2 = segRange(b + 22, b + 40), c3 = segRange(b + 40, n);
+        vcpC = [c1, c2, c3];
+        vcpWaves = 3;
+        const prog = (c1 >= c2 * 1.05 && c2 >= c3 * 1.05 && c3 <= 14) || (c1 >= 14 && c3 <= 10.0 && c3 < c1 * 0.65 && c3 < c2 * 0.95);
+        isVcp = prog && close >= vcpPivot * 0.90 && (vcpDry || ind.volRatio20[i] >= 1.5);
+      }
     }
 
     // EP 탐지
@@ -861,11 +1050,66 @@
       }
     }
 
-    // 돌파형 / 눌림목형
+    // 돌파형 / 눌림목형 / 포켓피벗 / 하이타이트플래그 / OBV·RSI다이버전스 / 윗꼬리 필터
     let prevHigh20 = 0;
     for (let k = Math.max(0, n - 21); k < n - 1; k++) if (rows[k].high > prevHigh20) prevHigh20 = rows[k].high;
     const volR = Math.round((ind.volRatio20[i] || 1) * 100) / 100;
-    const isBreakout = close >= prevHigh20 * 0.985 && close > last.open && volR >= 1.5 && (prev.close < prevHigh20 * 1.01 || close > prevHigh20);
+    const dcr = Math.round((ind.dcr[i] ?? 0.5) * 100) / 100;
+    const disp20 = ma20 > 0 ? Math.round(((close / ma20) - 1) * 1000) / 10 : 0;
+    const isWeakClose = dcr < 0.45 && last.high > close * 1.02;
+
+    // 20일 고점 돌파 (윗꼬리 가짜 돌파 필터 적용: DCR >= 0.50)
+    const rawBreakout = close >= prevHigh20 * 0.985 && close > last.open && volR >= 1.5 && (prev.close < prevHigh20 * 1.01 || close > prevHigh20);
+    const isBreakout = rawBreakout && dcr >= 0.50;
+    const isFakeBreakoutWarn = rawBreakout && dcr < 0.45;
+
+    // ① 포켓 피벗 (Pocket Pivot): 최근 10거래일 중 최대 하락일 거래량을 상회하는 양봉 조기 돌파
+    let isPocketPivot = false;
+    if (n >= 22 && close > prev.close && close > last.open && dcr >= 0.55) {
+      let maxDownVol10 = 0;
+      for (let k = n - 11; k < n - 1; k++) {
+        if (k > 0 && rows[k].close < rows[k - 1].close) {
+          if (rows[k].volume > maxDownVol10) maxDownVol10 = rows[k].volume;
+        }
+      }
+      const volOk = maxDownVol10 > 0 ? last.volume > maxDownVol10 : volR >= 1.4;
+      const posOk = close >= ma10 * 0.97 && close >= ma20 * 0.98 && close <= ma10 * 1.08 && close <= prevHigh20 * 1.04;
+      isPocketPivot = volOk && volR >= 1.15 && posOk && ma20 >= ma60 * 0.97;
+    }
+
+    // ② 하이 타이트 플래그 (High Tight Flag / 10일선 깃발형): 45일 내 +30% 급등 후 고점 -15% 이내 타이트 응축
+    let isHighTightFlag = false, htfRallyPct = 0;
+    if (n >= 50) {
+      let low45 = Infinity, hi20Htf = 0;
+      for (let k = n - 45; k < n - 5; k++) if (rows[k].low < low45) low45 = rows[k].low;
+      for (let k = n - 20; k < n; k++) if (rows[k].high > hi20Htf) hi20Htf = rows[k].high;
+      htfRallyPct = low45 > 0 && isFinite(low45) ? Math.round(((hi20Htf / low45) - 1) * 1000) / 10 : 0;
+      let hi8 = -Infinity, lo8 = Infinity;
+      for (let k = n - 8; k < n; k++) {
+        if (rows[k].high > hi8) hi8 = rows[k].high;
+        if (rows[k].low < lo8) lo8 = rows[k].low;
+      }
+      const range8Pct = hi8 > 0 ? ((hi8 - lo8) / hi8) * 100 : 99;
+      let avgV5 = 0; for (let k = n - 6; k < n - 1; k++) avgV5 += rows[k].volume; avgV5 /= 5;
+      const volDryOrBreak = (ind.volMa20[i] > 0 && avgV5 < ind.volMa20[i] * 0.85) || volR >= 1.4;
+      isHighTightFlag = htfRallyPct >= 30 && close >= hi20Htf * 0.85 && range8Pct <= 13.5 && close >= ma20 * 0.97 && volDryOrBreak;
+    }
+
+    // ③ OBV 20일 선행 신고가 돌파 & RSI 상승 다이버전스
+    const prevObvHigh20 = n >= 22 ? (ind.obvHigh20[i - 1] ?? ind.obv[i]) : ind.obv[i];
+    const isObvBreakout = n >= 22 && ind.obv[i] > prevObvHigh20 && last.volume >= (ind.volMa20[i] || 0);
+
+    let isRsiBullDiv = false;
+    if (n >= 40 && ind.rsi14[i] !== null && ind.rsi14[i] < 58 && close > prev.close) {
+      let idxRec = n - 1, loRec = Infinity;
+      for (let k = n - 10; k < n; k++) if (rows[k].low < loRec) { loRec = rows[k].low; idxRec = k; }
+      let idxPrev = n - 20, loPrev = Infinity;
+      for (let k = n - 35; k < n - 10; k++) if (rows[k].low < loPrev) { loPrev = rows[k].low; idxPrev = k; }
+      const rRec = ind.rsi14[idxRec], rPrev = ind.rsi14[idxPrev];
+      if (rRec !== null && rPrev !== null && loRec <= loPrev * 1.015 && rRec >= rPrev + 3.0) {
+        isRsiBullDiv = true;
+      }
+    }
 
     let hasImpulse = false, impVol = 0, recHigh15 = 0;
     for (let k = Math.max(1, n - 16); k < n - 2; k++) {
@@ -897,56 +1141,93 @@
     // ------------------------------------------------------------------
     const pos = [], caut = [], badges = [];
 
-    let trendScore = (minerviniPassed / 8) * 12;
-    if (stage === 2) { trendScore += 6; pos.push("와인스타인 2단계 상승 추세 (150일선 위 우상향)"); }
+    let trendScore = (minerviniPassed / 8) * 11;
+    if (stage === 2) { trendScore += 5.5; pos.push("와인스타인 2단계 상승 추세 (150일선 위 우상향)"); }
     else if (stage === 1) trendScore += 2;
     else if (stage === 4) caut.push("와인스타인 4단계 하락 추세 (역배열 주의)");
-    if (maAlignedShort) { trendScore += 4; pos.push("단·중기 이평선 정배열 (5일 > 20일 > 60일)"); }
-    if (aboveCloud) { trendScore += 3; pos.push("일목균형표 구름대 위 (상단 저항 적음)"); }
+    if (maAlignedShort) { trendScore += 3.5; pos.push("단·중기 이평선 정배열 (5일 > 20일 > 60일)"); }
+    if (aboveCloud) { trendScore += 2.5; pos.push("일목균형표 구름대 위 (상단 저항 적음)"); }
     else caut.push("일목균형표 구름대 아래 또는 내부");
+    if (weeklyBull) { trendScore += 2.5; pos.push("주봉-일봉 MTF 정배열 (10주선 > 30주선 우상향)"); }
     if (minerviniPassed >= 7) { badges.push(`미너비니 ${minerviniPassed}/8`); pos.push(`미너비니 트렌드 템플릿 ${minerviniPassed}/8 충족`); }
+    trendScore = Math.min(25, trendScore);
 
     let patternScore = 0;
-    if (isVcp) { patternScore += 11; badges.push("VCP응축"); pos.push(`VCP 수축 포착 (${vcpC[0]}%→${vcpC[1]}%→${vcpC[2]}%)`); }
-    if (isBbSqueeze) { patternScore += 6; badges.push("볼린저스퀴즈"); pos.push("볼린저밴드 변동성 스퀴즈(응축)"); }
-    if (bbBreakout && volR >= 1.4) { patternScore += 4; pos.push("볼린저 상단 돌파 + 거래량 증가"); }
-    if (isBreakout) { patternScore += 8; badges.push("전고점돌파"); pos.push(`20일 고점 돌파 (거래량 ${volR.toFixed(1)}배)`); }
+    if (isVcp) { patternScore += 10; badges.push("VCP응축"); pos.push(`VCP 수축 포착 (${vcpC[0]}%→${vcpC[1]}%→${vcpC[2]}%)`); }
+    if (isPocketPivot) { patternScore += 9; badges.push("포켓피벗"); pos.push(`포켓 피벗 조기 돌파 (거래량 ${volR.toFixed(1)}배 · 종가강도 ${Math.round(dcr * 100)}%)`); }
+    if (isHighTightFlag) { patternScore += 9; badges.push("HTF깃발"); pos.push(`하이 타이트 플래그 (45일 +${htfRallyPct}% 급등 후 타이트 응축)`); }
+    if (isBbSqueeze) { patternScore += 5; badges.push("볼린저스퀴즈"); pos.push("볼린저밴드 변동성 스퀴즈(응축)"); }
+    if (bbBreakout && volR >= 1.4 && dcr >= 0.5) { patternScore += 4; pos.push("볼린저 상단 돌파 + 거래량 증가"); }
+    if (isBreakout) { patternScore += 8; badges.push("전고점돌파"); pos.push(`20일 고점 돌파 (거래량 ${volR.toFixed(1)}배 · 종가강도 ${Math.round(dcr * 100)}%)`); }
     if (isPullback) { patternScore += 8; badges.push("눌림목지지"); pos.push("상승 후 거래량 급감 눌림목 지지"); }
     if (isEp) { patternScore += 9; badges.push("EP급등"); pos.push(`쿨라마기 EP 발생: ${epDetail}`); }
+    if (isObvBreakout) { patternScore += 3; pos.push("OBV 20일 선행 신고가 돌파 (세력 매집 유입)"); }
+    if (isRsiBullDiv) { patternScore += 4; badges.push("RSI다이버전스"); pos.push("RSI 상승 다이버전스 포착 (추세 반전 신호)"); }
+    if (isFakeBreakoutWarn) { patternScore = Math.max(0, patternScore - 3); caut.push(`돌파 윗꼬리 과다 (종가강도 ${Math.round(dcr * 100)}%) — 가짜 돌파 주의`); }
+    else if (isWeakClose) { caut.push(`장중 윗꼬리 매물 출회 (종가강도 ${Math.round(dcr * 100)}%)`); }
+    if (disp20 >= 18) { caut.push(`20일선 이격 +${disp20}% 단기 과열 (추격 매수 주의)`); }
     patternScore = Math.min(25, patternScore);
 
     let momentumScore = 0;
-    if (rsRating >= 90) { momentumScore += 8; badges.push(`RS ${rsRating}`); pos.push(`상대강도 RS ${rsRating} (상위 10% 대장주)`); }
-    else if (rsRating >= 80) { momentumScore += 6.5; badges.push(`RS ${rsRating}`); pos.push(`상대강도 RS ${rsRating} (상위 20% 강세주)`); }
-    else if (rsRating >= 70) momentumScore += 4.5;
-    else if (rsRating >= 50) momentumScore += 2;
+    if (rsRating >= 90) { momentumScore += 7.5; badges.push(`RS ${rsRating}`); pos.push(`상대강도 RS ${rsRating} (상위 10% 대장주)`); }
+    else if (rsRating >= 80) { momentumScore += 6; badges.push(`RS ${rsRating}`); pos.push(`상대강도 RS ${rsRating} (상위 20% 강세주)`); }
+    else if (rsRating >= 70) { momentumScore += 4; }
+    else if (rsRating >= 50) { momentumScore += 2; }
 
-    if (adr20 >= 3.5 && adr20 <= 11) momentumScore += 4;
+    // 주도 섹터/테마 소속 가산점
+    const leadingSector = (extraCtx && extraCtx.leadingSector) ? extraCtx.leadingSector : null;
+    if (leadingSector) {
+      const secBonus = rsRating >= 70 ? 2.5 : 1.5;
+      momentumScore += secBonus;
+      badges.push("주도섹터");
+      pos.push(`오늘의 주도 ${leadingSector.kind === "industry" ? "업종" : "테마"} [${leadingSector.name} ${leadingSector.changeRate >= 0 ? "+" : ""}${leadingSector.changeRate.toFixed(1)}%] 소속`);
+    }
+
+    if (adr20 >= 3.5 && adr20 <= 11) momentumScore += 3.5;
     else if ((adr20 >= 2.5 && adr20 < 3.5) || (adr20 > 11 && adr20 <= 14)) momentumScore += 2;
     else if (adr20 < 2.2) caut.push(`ADR ${adr20}% — 변동성 낮음`);
     else if (adr20 > 14) caut.push(`ADR ${adr20}% — 초고변동성 주의`);
 
-    if (rsi14 >= 48 && rsi14 <= 68) { momentumScore += 4; pos.push(`RSI ${rsi14} (건강한 상승 모멘텀)`); }
-    else if ((rsi14 >= 40 && rsi14 < 48) || (rsi14 > 68 && rsi14 <= 74)) momentumScore += 2.5;
-    else if (rsi14 > 75) { momentumScore += 1; caut.push(`RSI ${rsi14} 단기 과매수 (추격 주의)`); }
+    if (rsi14 >= 48 && rsi14 <= 68) { momentumScore += 3.5; pos.push(`RSI ${rsi14} (건강한 상승 모멘텀)`); }
+    else if ((rsi14 >= 40 && rsi14 < 48) || (rsi14 > 68 && rsi14 <= 74)) momentumScore += 2;
+    else if (rsi14 > 75) { momentumScore += 0.5; caut.push(`RSI ${rsi14} 단기 과매수 (추격 주의)`); }
 
-    if (macdBull) { momentumScore += 4; pos.push("MACD 상승 추세 유지"); }
-    else if (ind.macd[i] > 0) momentumScore += 2;
+    if (macdBull) { momentumScore += 3.5; pos.push("MACD 상승 추세 유지"); }
+    else if (ind.macd[i] > 0) momentumScore += 1.5;
+    momentumScore = Math.min(20, momentumScore);
 
-    let supplyScore = tvalEok >= 1000 ? 7 : tvalEok >= 300 ? 5.5 : tvalEok >= 100 ? 3.5 : tvalEok >= 30 ? 1.5 : 0;
+    let supplyScore = tvalEok >= 1000 ? 6.5 : tvalEok >= 300 ? 5 : tvalEok >= 100 ? 3.5 : tvalEok >= 30 ? 1.5 : 0;
     if (tvalEok >= 1000) pos.push(`거래대금 ${Math.round(tvalEok).toLocaleString()}억 원 (주도 유동성)`);
+    let instMcapPct = null;
     if (supply && supply.dates.length) {
-      if (supply.doubleBuyToday) { supplyScore += 6; badges.push("쌍끌이"); pos.push("최근 거래일 외인·기관 쌍끌이"); }
-      else if (supply.doubleBuyDays5d >= 2) { supplyScore += 4.5; badges.push(`쌍끌이(${supply.doubleBuyDays5d}일)`); pos.push(`5일 중 ${supply.doubleBuyDays5d}일 쌍끌이`); }
-      if (supply.foreignConsec >= 3) { supplyScore += 4; pos.push(`외국인 ${supply.foreignConsec}일 연속 순매수`); }
-      else if (supply.foreign5dEok > 10) supplyScore += 2.5;
-      if (supply.organConsec >= 3) { supplyScore += 4; pos.push(`기관 ${supply.organConsec}일 연속 순매수`); }
-      else if (supply.organ5dEok > 10) supplyScore += 2.5;
+      const inst5dEok = (supply.foreign5dEok || 0) + (supply.organ5dEok || 0);
+      if (m.marketCapEok > 0) {
+        instMcapPct = Math.round((inst5dEok / m.marketCapEok) * 10000) / 100; // % 단위
+      }
+      if (supply.doubleBuyToday) { supplyScore += 5.5; badges.push("쌍끌이"); pos.push("최근 거래일 외인·기관 쌍끌이"); }
+      else if (supply.doubleBuyDays5d >= 2) { supplyScore += 4; badges.push(`쌍끌이(${supply.doubleBuyDays5d}일)`); pos.push(`5일 중 ${supply.doubleBuyDays5d}일 쌍끌이`); }
+      if (supply.foreignConsec >= 3) { supplyScore += 3; pos.push(`외국인 ${supply.foreignConsec}일 연속 순매수`); }
+      else if (supply.foreign5dEok > 10) supplyScore += 1.5;
+      if (supply.organConsec >= 3) { supplyScore += 3; pos.push(`기관 ${supply.organConsec}일 연속 순매수`); }
+      else if (supply.organ5dEok > 10) supplyScore += 1.5;
+      // 시가총액 대비 5일 외인·기관 순매수 강도(%) 가산점
+      if (instMcapPct !== null) {
+        if (instMcapPct >= 0.5) {
+          supplyScore += 3;
+          pos.push(`시총 대비 5일 수급 강도 +${instMcapPct.toFixed(2)}% (강력한 기관·외인 매집)`);
+        } else if (instMcapPct >= 0.2) {
+          supplyScore += 1.5;
+          pos.push(`시총 대비 5일 수급 강도 +${instMcapPct.toFixed(2)}% (양호한 유입)`);
+        } else if (instMcapPct <= -0.5) {
+          caut.push(`시총 대비 5일 수급 이탈 ${instMcapPct.toFixed(2)}% (매도 압력 주의)`);
+        }
+      }
       if (supply.foreign5dEok < -20 && supply.organ5dEok < -20) caut.push("최근 5일 외인·기관 동반 순매도");
     }
     supplyScore = Math.min(20, supplyScore);
 
     let fundScore = 0;
+    const mineRisks = [];
     if (fundamental) {
       if (fundamental.isProfitable === true) fundScore += 3;
       else if (fundamental.isProfitable === false) caut.push("최근 분기 영업적자 유의");
@@ -955,17 +1236,28 @@
         else if (fundamental.opIncomeYoy >= 10) fundScore += 2.5;
       }
       if (fundamental.revenueYoy !== null && fundamental.revenueYoy >= 15) fundScore += 2.5;
+      if (Array.isArray(fundamental.mineRisks) && fundamental.mineRisks.length) {
+        fundamental.mineRisks.forEach((mr) => {
+          mineRisks.push(mr);
+          caut.push(`💣 재무 지뢰 주의: ${mr}`);
+        });
+        if (fundamental.lossStreak >= 3 || (fundamental.debtRatio !== null && fundamental.debtRatio >= 250)) {
+          fundScore = Math.max(0, fundScore - 3);
+        }
+      }
     }
+    const isMineFree = mineRisks.length === 0;
     fundScore = Math.min(10, fundScore);
 
     const totalScore = Math.round((trendScore + patternScore + momentumScore + supplyScore + fundScore) * 10) / 10;
     const grade = totalScore >= 80 ? "S" : totalScore >= 68 ? "A" : totalScore >= 55 ? "B" : totalScore >= 42 ? "C" : "D";
 
     const strategyType = isEp ? "EP급등" : (isVcp && isBreakout) ? "VCP돌파"
+      : isHighTightFlag ? "HTF깃발" : isPocketPivot ? "포켓피벗"
       : isBreakout ? "돌파형" : isPullback ? "눌림목형" : isVcp ? "VCP응축"
       : (stage === 2 && maAlignedShort) ? "추세지속" : "관심종목";
 
-    // 손익비 1:2 / 1:3 매매 계획
+    // 손익비 1:2 / 1:3 + 트레일링 스탑(10일선·2×ATR) 매매 계획
     const entry = (strategyType === "VCP응축" && vcpPivot > close * 1.005 && vcpPivot <= close * 1.045)
       ? roundKrxPrice(vcpPivot) : roundKrxPrice(close);
     const minStop = entry * 0.92, maxStop = entry * 0.968;
@@ -998,6 +1290,7 @@
     const riskPct = Math.round((risk / entry) * 10000) / 100;
     const target1 = roundKrxPrice(entry + 2 * risk);
     const target2 = roundKrxPrice(entry + 3 * risk);
+    const trailingStop = roundKrxPrice(Math.max(ma10 * 0.99, close - 2 * atr));
 
     return {
       meta: m, rows, ind,
@@ -1007,9 +1300,13 @@
       momentumScore: Math.round(momentumScore * 10) / 10,
       supplyScore: Math.round(supplyScore * 10) / 10,
       fundScore: Math.round(fundScore * 10) / 10,
-      strategyType, badges: badges.slice(0, 5),
+      strategyType, badges: badges.slice(0, 6),
       minerviniPassed, minerviniDetails: mChecks,
-      isVcp, vcpContractions: vcpC, vcpDry, vcpPivot,
+      isVcp, vcpContractions: vcpC, vcpDry, vcpPivot, vcpWaves,
+      isPocketPivot, isHighTightFlag, htfRallyPct,
+      isObvBreakout, isRsiBullDiv, dcr, disp20,
+      weeklyBull, weekly, leadingSector, instMcapPct,
+      mineRisks, isMineFree,
       stage, stageLabel, rsRating, dist52wHigh: distHigh, dist52wLow: distLow,
       adr20, isEp, epDetail, maAlignedShort, aboveCloud, isBbSqueeze, bbBreakout,
       rsi14, macdBull, volRatio20: volR, tradingValueEok: Math.round(tvalEok * 10) / 10,
@@ -1018,7 +1315,7 @@
         entryPrice: entry, stopLoss, riskPct,
         target1, target1Pct: Math.round(((target1 / entry) - 1) * 10000) / 100,
         target2, target2Pct: Math.round(((target2 / entry) - 1) * 10000) / 100,
-        stopBasis
+        trailingStop, stopBasis
       },
       reasonsPos: pos, reasonsCaut: caut
     };
@@ -1216,108 +1513,304 @@
         await nativeHttpGet(`https://m.stock.naver.com/api/stocks/${ep}/${no}?page=1&pageSize=${pageSize}`)
       );
       return (d.stocks || []).filter((s) => s.stockEndType === "stock").map((s) => ({
-        code: String(s.itemCode || ""),
+        code: String(s.itemCode || "").trim().toUpperCase(),
         name: s.stockName || "",
         closePrice: parseNum(s.closePrice),
         changeRate: parseNum(s.fluctuationsRatio),
         tradingValueEok: parseNum(s.accumulatedTradingValue) / 100.0
-      })).filter((x) => /^\d{6}$/.test(x.code));
+      })).filter((x) => isValidKrxCode(x.code));
     } catch (_) {
       return [];
     }
   }
 
   /**
-   * 최근 1년(약 250거래일) 스윙 전략 간편 백테스트
-   * - 진입: 정배열 돌파형(20일고점+거래량 1.5x) 또는 상승추세 눌림목형(20일선 지지 양봉)
-   * - 청산: 손절 -6%, 1차/목표 익절 +12% (손익비 1:2), 또는 15거래일 보유/20일선 이탈 청산
+   * 최근 1년(약 250거래일) 스윙 전략 고도화 백테스트
+   * - 진입: 포켓피벗 / 20일 돌파(윗꼬리 필터) / 20일선 눌림목
+   * - 현실 옵션:
+   *   - feePct: 왕복 거래비용(수수료+거래세+슬리피지, 기본 0.45%)
+   *   - entryTiming: "NEXT_OPEN"(익일 시가 체결, 기본) | "CLOSE"(신호 당일 종가)
+   * - 청산 모드:
+   *   - "TRAIL" (기본): 1:2 도달 시 50% 분할익절 + 본절 스탑 상향 + 나머지 10일선/2×ATR 트레일링 스탑 (최대 40일)
+   *   - "FIXED" (비교): 손절 -6%, 고정 익절 +12%, 20일선 이탈, 최대 15일
    */
-  function runSwingBacktest(rows, ind) {
-    const n = rows.length;
-    if (!rows || n < 70 || !ind) {
-      return { trades: [], totalTrades: 0, wins: 0, winRate: 0, avgReturnPct: 0, cumReturnPct: 0 };
-    }
+  function runSwingBacktest(rows, ind, opts = {}) {
+    const mode = opts.mode || "TRAIL";
+    const feePct = opts.feePct !== undefined ? Number(opts.feePct) : 0.45;
+    const entryTiming = opts.entryTiming || "NEXT_OPEN";
+    const emptyRes = {
+      mode, feePct, entryTiming, trades: [], totalTrades: 0, wins: 0, winRate: 0,
+      avgReturnPct: 0, cumReturnPct: 0, profitFactor: 0, mddPct: 0,
+      byStrategy: {}
+    };
+    const n = rows ? rows.length : 0;
+    if (!rows || n < 70 || !ind) return emptyRes;
+
     const startIdx = Math.max(60, n - 250);
     const trades = [];
     let pos = null;
 
     for (let i = startIdx; i < n; i++) {
       const r = rows[i];
-      const ma5 = ind.ma5[i], ma20 = ind.ma20[i], ma60 = ind.ma60[i];
+      const prev = rows[i - 1];
+      const ma5 = ind.ma5[i], ma10 = ind.ma10[i], ma20 = ind.ma20[i], ma60 = ind.ma60[i];
       const rsi = ind.rsi14[i] ?? 50;
       const vr = ind.volRatio20[i] ?? 1;
+      const atr = ind.atr14[i] ?? r.close * 0.03;
+      const dcr = ind.dcr ? (ind.dcr[i] ?? 0.5) : (r.high > r.low ? (r.close - r.low) / (r.high - r.low) : 0.5);
 
       if (pos) {
-        const stopP = pos.entryPrice * 0.94;   // -6% 손절
-        const targetP = pos.entryPrice * 1.12; // +12% 익절 (1:2)
         const holdDays = i - pos.entryIdx;
-        let exitPrice = null, reason = "";
+        if (r.high > pos.peakHigh) pos.peakHigh = r.high;
 
-        if (r.low <= stopP) {
-          exitPrice = stopP;
-          reason = "손절(-6%)";
-        } else if (r.high >= targetP) {
-          exitPrice = targetP;
-          reason = "목표익절(+12%)";
-        } else if (ma20 && r.close < ma20 * 0.985 && holdDays >= 3) {
+        if (mode === "FIXED") {
+          const stopP = pos.entryPrice * 0.94;
+          const targetP = pos.entryPrice * 1.12;
+          let exitPrice = null, reason = "";
+          if (r.low <= stopP) { exitPrice = Math.min(r.open, stopP) < stopP ? r.open : stopP; reason = "손절(-6%)"; }
+          else if (r.high >= targetP) { exitPrice = targetP; reason = "고정익절(+12%)"; }
+          else if (ma20 && r.close < ma20 * 0.985 && holdDays >= 3) { exitPrice = r.close; reason = "20일선 이탈"; }
+          else if (holdDays >= 15 || i === n - 1) { exitPrice = r.close; reason = i === n - 1 ? "보유중(현재)" : "기간만료(15일)"; }
+          if (exitPrice !== null) {
+            const rawRet = ((exitPrice / pos.entryPrice) - 1) * 100 - feePct;
+            const retPct = Math.round(rawRet * 10) / 10;
+            trades.push({
+              entryIdx: pos.entryIdx, exitIdx: i,
+              entryDate: rows[pos.entryIdx].date, exitDate: r.date,
+              entryPrice: pos.entryPrice, exitPrice,
+              returnPct: retPct, reason, type: pos.type
+            });
+            pos = null;
+          }
+          continue;
+        }
+
+        // TRAIL 모드: 분할 익절(50% @ 1:2) + 본절 스탑 상향 + 10일선/2×ATR 트레일링 스탑
+        let exitPrice = null, reason = "";
+        if (!pos.partialTaken && r.high >= pos.target1) {
+          pos.partialTaken = true;
+          pos.partialRet = ((pos.target1 / pos.entryPrice) - 1) * 100;
+          pos.stopPrice = Math.max(pos.stopPrice, pos.entryPrice * 1.005); // 본절+비용 이상 스탑 상향
+        }
+
+        if (pos.partialTaken) {
+          const trailAtr = pos.peakHigh - 2.0 * atr;
+          const trailMa10 = ma10 ? ma10 * 0.99 : pos.stopPrice;
+          pos.stopPrice = Math.max(pos.stopPrice, trailAtr, trailMa10);
+        }
+
+        if (r.low <= pos.stopPrice) {
+          exitPrice = Math.min(r.open, pos.stopPrice) < pos.stopPrice ? r.open : pos.stopPrice;
+          reason = pos.partialTaken ? "반익+트레일링" : "손절";
+        } else if (!pos.partialTaken && ma20 && r.close < ma20 * 0.98 && holdDays >= 4) {
           exitPrice = r.close;
           reason = "20일선 이탈";
-        } else if (holdDays >= 15 || i === n - 1) {
+        } else if (holdDays >= 40 || i === n - 1) {
           exitPrice = r.close;
-          reason = i === n - 1 ? "보유중(현재)" : "기간만료(15일)";
+          reason = i === n - 1 ? (pos.partialTaken ? "반익+보유중" : "보유중(현재)") : (pos.partialTaken ? "반익+40일청산" : "기간만료(40일)");
         }
 
         if (exitPrice !== null) {
-          const retPct = Math.round(((exitPrice / pos.entryPrice) - 1) * 1000) / 10;
+          const remRet = ((exitPrice / pos.entryPrice) - 1) * 100;
+          const blendedRet = (pos.partialTaken ? (pos.partialRet * 0.5 + remRet * 0.5) : remRet) - feePct;
+          const retPct = Math.round(blendedRet * 10) / 10;
           trades.push({
-            entryIdx: pos.entryIdx,
-            exitIdx: i,
-            entryDate: rows[pos.entryIdx].date,
-            exitDate: r.date,
-            entryPrice: pos.entryPrice,
-            exitPrice,
-            returnPct: retPct,
-            reason,
-            type: pos.type
+            entryIdx: pos.entryIdx, exitIdx: i,
+            entryDate: rows[pos.entryIdx].date, exitDate: r.date,
+            entryPrice: pos.entryPrice, exitPrice,
+            returnPct: retPct, reason, type: pos.type
           });
           pos = null;
         }
         continue;
       }
 
-      if (i >= n - 3 || !ma5 || !ma20 || !ma60) continue;
+      if (i >= n - 3 || !ma5 || !ma10 || !ma20 || !ma60) continue;
 
       // 직전 20일 고점
       let prevHi20 = 0;
       for (let k = Math.max(0, i - 20); k < i; k++) if (rows[k].high > prevHi20) prevHi20 = rows[k].high;
 
-      const isBreakout = r.close >= prevHi20 * 0.99 && r.close > r.open && vr >= 1.5 && r.close > ma20 && ma20 >= ma60 && rsi <= 74;
-      const nearMa20 = Math.abs(r.low - ma20) / ma20 <= 0.025 && r.close > ma20 && r.close > r.open;
+      // 포켓 피벗 체크 (최근 10일 최대 하락일 거래량 상회)
+      let maxDownVol10 = 0;
+      for (let k = Math.max(1, i - 10); k < i; k++) {
+        if (rows[k].close < rows[k - 1].close && rows[k].volume > maxDownVol10) maxDownVol10 = rows[k].volume;
+      }
+      const isPocket = r.close > prev.close && r.close > r.open && dcr >= 0.55 && vr >= 1.2
+        && (maxDownVol10 > 0 ? r.volume > maxDownVol10 : vr >= 1.5)
+        && r.close >= ma10 * 0.98 && r.close <= ma10 * 1.07 && ma20 >= ma60 && rsi <= 72;
+
+      // 20일 돌파 (윗꼬리 필터 DCR >= 0.55)
+      const isBreakout = r.close >= prevHi20 * 0.99 && r.close > r.open && dcr >= 0.55 && vr >= 1.5
+        && r.close > ma20 && ma20 >= ma60 && rsi <= 74;
+
+      // 정배열 20일선 눌림목 양봉
+      const nearMa20 = Math.abs(r.low - ma20) / ma20 <= 0.025 && r.close > ma20 && r.close > r.open && dcr >= 0.5;
       const isPullback = ma5 > ma20 && ma20 > ma60 && nearMa20 && rsi >= 42 && rsi <= 62 && vr >= 0.7 && vr <= 1.8;
 
-      if (isBreakout || isPullback) {
+      if (isPocket || isBreakout || isPullback) {
+        const useNextOpen = entryTiming === "NEXT_OPEN" && i + 1 < n;
+        const fillIdx = useNextOpen ? i + 1 : i;
+        const fillBar = rows[fillIdx];
+        const fillPrice = useNextOpen ? (fillBar.open > 0 ? fillBar.open : fillBar.close) : r.close;
+        // 익일 시가 과도한 갭상승(+7% 초과) 시 추격 방지 필터
+        if (useNextOpen && fillPrice > r.close * 1.07) continue;
+
+        const initStop = Math.max(fillPrice * 0.93, Math.min(fillPrice * 0.965, fillPrice - 1.5 * atr));
+        const risk = Math.max(fillPrice * 0.035, fillPrice - initStop);
         pos = {
-          entryIdx: i,
-          entryPrice: r.close,
-          type: isBreakout ? "돌파" : "눌림목"
+          entryIdx: fillIdx,
+          entryPrice: fillPrice,
+          stopPrice: initStop,
+          target1: fillPrice + 2 * risk,
+          peakHigh: fillBar.high,
+          partialTaken: false,
+          partialRet: 0,
+          type: isBreakout ? "돌파" : isPocket ? "포켓피벗" : "눌림목"
         };
+        if (useNextOpen) i = fillIdx; // 익일 체결 봉은 보유 시작일로 처리
       }
     }
 
     const total = trades.length;
     const wins = trades.filter((t) => t.returnPct > 0).length;
     const avgRet = total ? Math.round((trades.reduce((s, t) => s + t.returnPct, 0) / total) * 10) / 10 : 0;
-    let eq = 1.0;
-    for (const t of trades) eq *= (1 + t.returnPct / 100);
+    let eq = 1.0, peakEq = 1.0, maxDd = 0;
+    let grossWin = 0, grossLoss = 0;
+    const byStrategy = {};
+    for (const t of trades) {
+      eq *= (1 + t.returnPct / 100);
+      if (eq > peakEq) peakEq = eq;
+      const dd = peakEq > 0 ? ((peakEq - eq) / peakEq) * 100 : 0;
+      if (dd > maxDd) maxDd = dd;
+      if (t.returnPct > 0) grossWin += t.returnPct;
+      else grossLoss += Math.abs(t.returnPct);
+
+      if (!byStrategy[t.type]) byStrategy[t.type] = { count: 0, wins: 0, sumRet: 0 };
+      byStrategy[t.type].count++;
+      if (t.returnPct > 0) byStrategy[t.type].wins++;
+      byStrategy[t.type].sumRet += t.returnPct;
+    }
+    for (const k of Object.keys(byStrategy)) {
+      const s = byStrategy[k];
+      s.winRate = Math.round((s.wins / s.count) * 100);
+      s.avgRet = Math.round((s.sumRet / s.count) * 10) / 10;
+    }
     const cumRet = Math.round((eq - 1) * 1000) / 10;
+    const pf = grossLoss > 0 ? Math.round((grossWin / grossLoss) * 100) / 100 : (grossWin > 0 ? 9.99 : 0);
 
     return {
+      mode, feePct, entryTiming,
       trades,
       totalTrades: total,
       wins,
       winRate: total ? Math.round((wins / total) * 100) : 0,
       avgReturnPct: avgRet,
-      cumReturnPct: cumRet
+      cumReturnPct: cumRet,
+      profitFactor: pf,
+      mddPct: Math.round(maxDd * 10) / 10,
+      byStrategy
+    };
+  }
+
+  /**
+   * 멀티종목 포트폴리오 1년 백테스트 (최대 N종목 동시보유 · 균등배분 · 거래비용 반영)
+   */
+  function runPortfolioBacktest(stockList, opts = {}) {
+    const maxSlots = opts.maxSlots || 5;
+    const mode = opts.mode || "TRAIL";
+    const feePct = opts.feePct !== undefined ? Number(opts.feePct) : 0.45;
+    const entryTiming = opts.entryTiming || "NEXT_OPEN";
+
+    const validStocks = (stockList || []).filter((s) => s && s.rows && s.rows.length >= 70 && s.ind);
+    const allCandidates = [];
+    for (const st of validStocks) {
+      const bt = runSwingBacktest(st.rows, st.ind, { mode, feePct, entryTiming });
+      for (const t of bt.trades) {
+        allCandidates.push({
+          code: st.meta.code,
+          name: st.meta.name,
+          score: st.totalScore || 50,
+          entryDate: t.entryDate,
+          exitDate: t.exitDate,
+          returnPct: t.returnPct,
+          type: t.type,
+          reason: t.reason
+        });
+      }
+    }
+
+    // 진입일 기준 시간순 정렬 (같은 날은 종합점수 높은 종목 우선)
+    allCandidates.sort((a, b) => a.entryDate.localeCompare(b.entryDate) || (b.score - a.score));
+
+    const active = []; // 현재 보유 중인 슬롯들
+    const executed = [];
+    for (const cand of allCandidates) {
+      // 이미 청산된 슬롯 비우기
+      for (let k = active.length - 1; k >= 0; k--) {
+        if (active[k].exitDate <= cand.entryDate) active.splice(k, 1);
+      }
+      if (active.length >= maxSlots) continue;
+      if (active.some((a) => a.code === cand.code)) continue;
+      active.push(cand);
+      executed.push(cand);
+    }
+
+    // 청산일 순 계좌 수익곡선(슬롯당 1/maxSlots 비중) & 샤프지수/MDD 산출
+    const byExit = [...executed].sort((a, b) => a.exitDate.localeCompare(b.exitDate));
+    let eq = 1.0, peakEq = 1.0, maxDd = 0;
+    let grossWin = 0, grossLoss = 0;
+    const slotRets = [];
+    const byStock = new Map();
+    for (const t of byExit) {
+      const contrib = (t.returnPct / 100) / maxSlots;
+      slotRets.push(contrib);
+      eq *= (1 + contrib);
+      if (eq > peakEq) peakEq = eq;
+      const dd = peakEq > 0 ? ((peakEq - eq) / peakEq) * 100 : 0;
+      if (dd > maxDd) maxDd = dd;
+      if (t.returnPct > 0) grossWin += t.returnPct;
+      else grossLoss += Math.abs(t.returnPct);
+
+      const prev = byStock.get(t.code) || { code: t.code, name: t.name, count: 0, sumRet: 0 };
+      prev.count++;
+      prev.sumRet += t.returnPct;
+      byStock.set(t.code, prev);
+    }
+
+    const total = executed.length;
+    const wins = executed.filter((t) => t.returnPct > 0).length;
+    const avgRet = total ? Math.round((executed.reduce((s, t) => s + t.returnPct, 0) / total) * 10) / 10 : 0;
+    const cumRet = Math.round((eq - 1) * 1000) / 10;
+    const pf = grossLoss > 0 ? Math.round((grossWin / grossLoss) * 100) / 100 : (grossWin > 0 ? 9.99 : 0);
+
+    // 연율화 간이 샤프지수 (무위험수익률 3% 가정)
+    let sharpe = 0;
+    if (slotRets.length >= 5) {
+      const mean = slotRets.reduce((s, v) => s + v, 0) / slotRets.length;
+      const variance = slotRets.reduce((s, v) => s + (v - mean) ** 2, 0) / slotRets.length;
+      const sd = Math.sqrt(variance);
+      if (sd > 0) sharpe = Math.round(((mean * Math.sqrt(slotRets.length) - 0.03) / (sd * Math.sqrt(slotRets.length))) * 100) / 100;
+    }
+
+    const topContributors = [...byStock.values()]
+      .sort((a, b) => b.sumRet - a.sumRet)
+      .slice(0, 5)
+      .map((x) => ({ ...x, sumRet: Math.round(x.sumRet * 10) / 10 }));
+
+    return {
+      stockCount: validStocks.length,
+      maxSlots, mode, feePct, entryTiming,
+      totalTrades: total,
+      wins,
+      winRate: total ? Math.round((wins / total) * 100) : 0,
+      avgReturnPct: avgRet,
+      cumReturnPct: cumRet,
+      profitFactor: pf,
+      mddPct: Math.round(maxDd * 10) / 10,
+      sharpe,
+      topContributors,
+      recentTrades: byExit.slice(-6).reverse()
     };
   }
 
@@ -1666,7 +2159,9 @@
     fetchConsensusAndResearch,
     buildHoldingAdvisor,
     runSwingBacktest,
+    runPortfolioBacktest,
     computeIndicators,
+    computeWeeklyTrend,
     fetchSupplyDemand,
     fetchFundamentals,
     computeRsRawScore,

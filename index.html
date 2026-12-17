@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>집사러가자</title>
-  <link rel="stylesheet" href="style.css?v=15" />
+  <link rel="stylesheet" href="style.css?v=17" />
 </head>
 <body>
   <!-- 깔끔한 초슬림 상단 바 (기준일 · 버전 · 장중 강제 새로고침) -->
   <header class="app-header" style="padding:8px 14px; justify-content:space-between;">
     <div class="row" style="gap:6px;">
       <span id="hdrDateText" style="font-size:12px; font-weight:700; color:#475569;">실시간 국내 스윙</span>
-      <span class="ver-pill">v12.0</span>
+      <span class="ver-pill">v14.0</span>
     </div>
     <button class="btn btn-sm" id="btnRefreshIdx">실시간 새로고침 ↻</button>
   </header>
@@ -138,10 +138,13 @@
   <section id="page-list" class="page">
     <div class="preset-bar">
       <button class="preset-pill active" data-preset="ALL">전체</button>
+      <button class="preset-pill" data-preset="POCKET">⚡ 포켓피벗</button>
       <button class="preset-pill" data-preset="LEADER_BO">🔥 주도주 돌파</button>
+      <button class="preset-pill" data-preset="HTF">🚩 HTF 깃발</button>
       <button class="preset-pill" data-preset="PULLBACK">🧲 세력 눌림목</button>
       <button class="preset-pill" data-preset="VCP_SQZ">🌪️ VCP 응축</button>
       <button class="preset-pill" data-preset="DOUBLE_BUY">🏦 쌍끌이 수급</button>
+      <button class="preset-pill" data-preset="SECTOR">🚀 주도섹터</button>
     </div>
 
     <div class="card">
@@ -154,6 +157,8 @@
         <div class="row" style="margin-bottom:8px;">
           <select id="selStrategy" style="flex:1;">
             <option value="ALL">전체 전략 유형</option>
+            <option value="POCKET">포켓피벗 (조기돌파)</option>
+            <option value="HTF">HTF깃발 (2차급등)</option>
             <option value="BREAKOUT">돌파형 / VCP돌파</option>
             <option value="PULLBACK">눌림목형</option>
             <option value="VCP">VCP응축</option>
@@ -200,11 +205,36 @@
             <label class="filter-label"><input type="checkbox" id="fltCloud" /> 일목균형표 구름대 위</label>
             <button class="help-btn" data-guide="cloud">?</button>
           </div>
+          <div class="filter-item">
+            <label class="filter-label"><input type="checkbox" id="fltPocket" /> 포켓 피벗 (조기 돌파)</label>
+            <button class="help-btn" data-guide="pocket_pivot">?</button>
+          </div>
+          <div class="filter-item">
+            <label class="filter-label"><input type="checkbox" id="fltHtf" /> 하이 타이트 플래그 (HTF 깃발)</label>
+            <button class="help-btn" data-guide="htf">?</button>
+          </div>
+          <div class="filter-item">
+            <label class="filter-label"><input type="checkbox" id="fltWeekly" /> 주봉-일봉 MTF 정배열</label>
+            <button class="help-btn" data-guide="mtf_weekly">?</button>
+          </div>
+          <div class="filter-item">
+            <label class="filter-label"><input type="checkbox" id="fltObv" /> OBV 신고가 / RSI 다이버전스</label>
+            <button class="help-btn" data-guide="obv_div">?</button>
+          </div>
+          <div class="filter-item">
+            <label class="filter-label"><input type="checkbox" id="fltSector" /> 오늘의 주도 섹터·테마 소속</label>
+            <button class="help-btn" data-guide="leading_sector">?</button>
+          </div>
+          <div class="filter-item">
+            <label class="filter-label"><input type="checkbox" id="fltMineFree" /> 🛡️ 재무 지뢰 종목 제외 (적자·고부채)</label>
+            <button class="help-btn" data-guide="mine_free">?</button>
+          </div>
         </div>
 
         <div class="row" style="margin-top:8px;">
-          <button class="btn btn-sm" id="btnResetFlt" style="flex:1;">필터 초기화</button>
-          <button class="btn btn-sm btn-primary" id="btnShareList" style="flex:1;">결과 공유 ↗</button>
+          <button class="btn btn-sm" id="btnResetFlt" style="flex:1;">초기화</button>
+          <button class="btn btn-sm" id="btnPortBt" style="flex:1.4; background:#EFF6FF; color:#1D4ED8; border-color:#BFDBFE;">📊 포트폴리오 백테스트</button>
+          <button class="btn btn-sm btn-primary" id="btnShareList" style="flex:1;">공유 ↗</button>
         </div>
       </div>
     </div>
@@ -372,16 +402,28 @@
             <input type="number" id="inpRiskPct" value="1.5" step="0.5" min="0.5" max="5" />
           </div>
         </div>
+        <label class="filter-label" style="margin-top:8px; font-size:11.5px; color:#334155;">
+          <input type="checkbox" id="chkRegimeSize" checked /> 시장 신호등 연동 비중 자동 조절 (GREEN 100% · YELLOW 65% · RED 35%)
+        </label>
         <div class="pos-result" id="dPosCalc">-</div>
       </div>
 
-      <!-- 🔬 1년 스윙 전략 간편 백테스트 -->
+      <!-- 🔬 1년 스윙 전략 고도화 백테스트 -->
       <div class="card">
         <div class="card-title">
-          <span>🔬 1년 스윙 전략 간편 백테스트</span>
-          <button class="help-btn" data-guide="chart_backtest">?</button>
+          <span>🔬 1년 스윙 전략 백테스트</span>
+          <div class="row" style="gap:4px;">
+            <button class="news-tab active" data-btmode="TRAIL" style="padding:3px 8px; font-size:11px;">트레일링 분할</button>
+            <button class="news-tab" data-btmode="FIXED" style="padding:3px 8px; font-size:11px;">고정 1:2</button>
+            <button class="help-btn" data-guide="chart_backtest">?</button>
+          </div>
+        </div>
+        <div class="row" style="gap:12px; margin-bottom:8px; font-size:11.5px; color:#475569;">
+          <label class="filter-label" style="font-size:11.5px;"><input type="checkbox" id="chkBtFee" checked /> 거래비용 0.45% 반영</label>
+          <label class="filter-label" style="font-size:11.5px;"><input type="checkbox" id="chkBtNextOpen" checked /> 익일 시가 체결 (현실)</label>
         </div>
         <div class="bt-grid" id="dBtStats"></div>
+        <div id="dBtStratBreakdown" style="font-size:11.5px; color:#334155; margin-bottom:6px;"></div>
         <div id="dBtList" style="font-size:11.5px; color:#475569;"></div>
       </div>
 
@@ -451,7 +493,7 @@
     <div class="card" style="margin-top:12px;">
       <div class="card-title">
         <span>⚙️ 앱 정보 · 자동 업데이트</span>
-        <span class="ver-pill">v12.0</span>
+        <span class="ver-pill">v14.0</span>
       </div>
       <div style="font-size:12px; color:#475569; margin-bottom:10px; line-height:1.6;">
         • GitHub 자동 업데이트 연동됨 (재설치 없이 최신 기능 반영)<br>
@@ -482,9 +524,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=15"></script>
-  <script src="engine.js?v=15"></script>
-  <script src="chart.js?v=15"></script>
-  <script src="app.js?v=15"></script>
+  <script src="guides.js?v=17"></script>
+  <script src="engine.js?v=17"></script>
+  <script src="chart.js?v=17"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>
