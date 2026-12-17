@@ -115,6 +115,7 @@
     const savedAt = new Date().toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
     lsSave(LS_KEYS.SCAN, { savedAt, items: lite });
     document.getElementById("lastScanMeta").textContent = `저장됨 ${savedAt}`;
+    renderHomeBriefing();
   }
 
   function restoreScanSnapshot() {
@@ -353,6 +354,7 @@
       const regLabel = regSig === "GREEN" ? "적극 매수장 (100%)" : regSig === "YELLOW" ? "선별 대응장 (65%)" : "현금 관망장 (35% 축소)";
       state.marketRegime = { signal: regSig, label: regLabel, mult: regMult };
       recalcPosition();
+      renderHomeBriefing();
 
       const statusTag = futRt && futRt.status === "OPEN" ? "장중" : "기준";
       const hdrDt = document.getElementById("hdrDateText");
@@ -459,6 +461,7 @@
     try {
       state.sectorData = await window.SwingEngine.fetchLeadingSectors();
       renderSectors();
+      renderHomeBriefing();
       buildLeadingSectorMap();
     } catch (_) {}
   }
@@ -1096,9 +1099,58 @@
       });
     }
 
-    // 3) 📒 내 스윙 매매일지 (실현손익) + 홈 화면 보유종목 긴급 배너
+    // 3) 📒 내 스윙 매매일지 (실현손익) + 홈 화면 보유종목 긴급 배너 + 1분 브리핑
     renderJournal();
     renderHomeHoldingAlerts();
+    renderHomeBriefing();
+  }
+
+  // 🌅 오늘의 1분 브리핑 (시장 신호등 · 주도 섹터 · 내 계좌 · 최근 스캔 TOP 3)
+  function renderHomeBriefing() {
+    const body = document.getElementById("homeBriefingBody");
+    if (!body) return;
+    const reg = state.marketRegime || { signal: "YELLOW", label: "확인 중", mult: 0.65 };
+    const ind1 = state.sectorData && state.sectorData.industries && state.sectorData.industries[0];
+    const thm1 = state.sectorData && state.sectorData.themes && state.sectorData.themes[0];
+    const secParts = [];
+    if (ind1) secParts.push(`업종 <b>${ind1.name}</b>(${ind1.changeRate >= 0 ? "+" : ""}${ind1.changeRate.toFixed(1)}%)`);
+    if (thm1) secParts.push(`테마 <b>${thm1.name}</b>(${thm1.changeRate >= 0 ? "+" : ""}${thm1.changeRate.toFixed(1)}%)`);
+    const secLine = secParts.length ? secParts.join(" · ") : "불러오는 중";
+
+    let holdTxt = `보유 ${state.holdings.length}종목 · 관심 ${state.watchlist.length}종목`;
+    if (state.holdings.length) {
+      let bSum = 0, cSum = 0;
+      for (const h of state.holdings) { bSum += h.buyPrice * h.qty; cSum += (h.curPrice || h.buyPrice) * h.qty; }
+      const rPct = bSum > 0 ? ((cSum - bSum) / bSum) * 100 : 0;
+      const cls = rPct >= 0 ? "up" : "down";
+      holdTxt = `보유 ${state.holdings.length}종목 (<b class="${cls}">${rPct >= 0 ? "+" : ""}${rPct.toFixed(1)}%</b>) · 관심 ${state.watchlist.length}종목`;
+    }
+
+    const top3 = (state.allResults || []).slice(0, 3);
+    const top3Html = top3.length
+      ? `<div class="sc-meta" style="margin-top:5px;">` +
+        top3.map((r) => `<span class="tag tag-strat" data-briefcode="${r.meta.code}" style="cursor:pointer;">🏆 ${r.meta.name} (${r.grade}/${r.totalScore}점)</span>`).join("") +
+        `</div>`
+      : `<span style="color:#94A3B8;">아직 스캔 기록 없음 (아래 스캔 또는 5초 퀵 레이더 실행)</span>`;
+
+    body.innerHTML = `
+      <div>🚦 <b>시장 대응:</b> <span class="idx-badge ${reg.signal}" style="margin:0;">${reg.label}</span></div>
+      <div>🔥 <b>주도 자금:</b> ${secLine}</div>
+      <div>💼 <b>내 계좌:</b> ${holdTxt}</div>
+      <div>🎯 <b>최근 TOP 3:</b> ${top3Html}</div>
+    `;
+    body.querySelectorAll("[data-briefcode]").forEach((el) => {
+      el.addEventListener("click", () => openStockByCode(el.dataset.briefcode));
+    });
+  }
+
+  if (document.getElementById("btnToggleBrief")) {
+    document.getElementById("btnToggleBrief").addEventListener("click", (e) => {
+      const b = document.getElementById("homeBriefingBody");
+      const open = b.style.display !== "none";
+      b.style.display = open ? "none" : "block";
+      e.target.textContent = open ? "펼치기 ▼" : "접기 ▲";
+    });
   }
 
   function renderHomeHoldingAlerts() {
@@ -2384,6 +2436,14 @@
     loadOrderBook(m.code);
 
     const fndTxt = a.fundamental ? a.fundamental.summaryText : "실적 조회 중";
+    const valParts = [];
+    if (a.fundamental) {
+      if (a.fundamental.per != null) valParts.push(`PER ${a.fundamental.per}배`);
+      if (a.fundamental.pbr != null) valParts.push(`PBR ${a.fundamental.pbr}배`);
+      if (a.fundamental.divYield != null) valParts.push(`배당 ${a.fundamental.divYield}%`);
+    }
+    const isUndervalued = a.fundamental && a.fundamental.per > 0 && a.fundamental.per <= 15 && a.fundamental.pbr > 0 && a.fundamental.pbr <= 1.5;
+    const valTxt = valParts.length ? `${valParts.join(" · ")}${isUndervalued ? ` <span class="tag" style="background:#ECFDF5;color:#047857;border-color:#A7F3D0;font-size:10px;padding:1px 5px;">💎 저평가</span>` : ""}` : "집계중";
     const secTxt = a.leadingSector ? `${a.leadingSector.name} (${a.leadingSector.changeRate >= 0 ? "+" : ""}${a.leadingSector.changeRate.toFixed(1)}%)` : "해당없음";
     const vcpTxt = a.isVcp ? `포착 (${a.vcpWaves || 3}파동: ${a.vcpContractions.join("%→")}%)` : "미포착";
     const mineTxt = a.isMineFree === false ? `<span class="down">주의 (${(a.mineRisks || []).join(", ")})</span>` : `<span style="color:#059669;">안전 ✅</span>`;
@@ -2392,6 +2452,7 @@
       • <b>패턴:</b> VCP ${vcpTxt} / 포켓피벗 ${a.isPocketPivot ? "O" : "X"} / HTF깃발 ${a.isHighTightFlag ? "O" : "X"} | <b>ADR(20):</b> ${a.adr20}%<br>
       • <b>필터:</b> RSI ${a.rsi14} / 종가강도 ${Math.round((a.dcr ?? 0.5) * 100)}% / OBV신고가 ${a.isObvBreakout ? "O" : "X"} / RSI다이버전스 ${a.isRsiBullDiv ? "O" : "X"}<br>
       • <b>주도섹터:</b> ${secTxt} | <b>재무건전성:</b> ${mineTxt}<br>
+      • <b>밸류에이션:</b> ${valTxt}<br>
       • <b>분기실적:</b> ${fndTxt}
     `;
     const qBox = document.getElementById("dQuarterTable");
@@ -2565,10 +2626,27 @@
       ? `<br>🚦 시장 신호등 연동: <b>${reg.label}</b> (적용 리스크 ${(effRiskPct * 100).toFixed(2)}%)${reg.signal === "RED" ? ` · <span class="down">약세장 돌파 매매 자제 권장</span>` : ""}`
       : "";
 
+    // 🧮 3분할 매수(40/30/30%) & 3분할 익절(50/30/20%) 자동 플랜
+    let splitHtml = "";
+    if (qty >= 3) {
+      const b1 = Math.max(1, Math.round(qty * 0.4));
+      const b2 = Math.max(1, Math.round(qty * 0.3));
+      const b3 = Math.max(0, qty - b1 - b2);
+      const s1 = Math.max(1, Math.round(qty * 0.5));
+      const s2 = Math.max(1, Math.round(qty * 0.3));
+      const s3 = Math.max(0, qty - s1 - s2);
+      splitHtml = `
+        <div style="margin-top:7px; padding-top:7px; border-top:1px dashed #CBD5E1; font-size:11px; line-height:1.6;">
+          <b>🧮 3분할 실전 주문 플랜 (총 ${qty.toLocaleString()}주):</b><br>
+          • <b>분할 매수:</b> 1차(40%) <b>${b1}주</b> → 2차 돌파(30%) <b>${b2}주</b> → 3차 눌림(30%) <b>${b3}주</b><br>
+          • <b>분할 익절:</b> 1차목표(50%) <b>${s1}주</b> → 2차목표(30%) <b>${s2}주</b> → 트레일링(20%) <b>${s3}주</b>
+        </div>`;
+    }
+
     document.getElementById("dPosCalc").innerHTML = `
       📌 권장 매수 수량: <b>${qty.toLocaleString()}주</b> (투입금 ${invest.toLocaleString()}원 · 비중 ${wPct.toFixed(1)}%)<br>
       🛡️ 손절 시 손실: -${maxLoss.toLocaleString()}원<br>
-      💰 1차(1:2) 수익: +${p1.toLocaleString()}원 / 2차(1:3): +${p2.toLocaleString()}원${regNote}
+      💰 1차(1:2) 수익: +${p1.toLocaleString()}원 / 2차(1:3): +${p2.toLocaleString()}원${regNote}${splitHtml}
     `;
   }
   document.getElementById("inpCap").addEventListener("input", recalcPosition);

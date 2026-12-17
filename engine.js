@@ -559,7 +559,8 @@
 
     const info = {
       code, latestQuarter: "", revenueYoy: null, opIncomeYoy: null,
-      isProfitable: null, isTurnaround: false, debtRatio: null, roe: null, lossStreak: 0,
+      isProfitable: null, isTurnaround: false, debtRatio: null, roe: null,
+      per: null, pbr: null, divYield: null, lossStreak: 0,
       mineRisks: [], isMineFree: true, quarters: [], summaryText: "실적 미확인"
     };
     try {
@@ -590,6 +591,9 @@
       const opMap = getRowMap("영업이익");
       const debtMap = getRowMap("부채비율");
       const roeMap = getRowMap("ROE");
+      const perMap = getRowMap("PER");
+      const pbrMap = getRowMap("PBR");
+      const divMap = getRowMap("시가배당률");
       const validKeys = keys.filter((k) => opMap[k] !== null && opMap[k] !== undefined || (revMap[k] !== null && revMap[k] !== undefined));
       if (!validKeys.length) return info;
 
@@ -616,11 +620,14 @@
         info.isTurnaround = true;
       }
 
-      // 최근 부채비율 · ROE · 연속 영업적자 분기 수 (한국장 지뢰 회피 필터)
+      // 최근 부채비율 · ROE · PER · PBR · 배당수익률 · 연속 영업적자 분기 수
       for (let idx = validKeys.length - 1; idx >= 0; idx--) {
         const k = validKeys[idx];
         if (info.debtRatio === null && debtMap[k] !== null && debtMap[k] !== undefined) info.debtRatio = Math.round(debtMap[k] * 10) / 10;
         if (info.roe === null && roeMap[k] !== null && roeMap[k] !== undefined) info.roe = Math.round(roeMap[k] * 10) / 10;
+        if (info.per === null && perMap[k] !== null && perMap[k] !== undefined && perMap[k] > 0) info.per = Math.round(perMap[k] * 10) / 10;
+        if (info.pbr === null && pbrMap[k] !== null && pbrMap[k] !== undefined && pbrMap[k] > 0) info.pbr = Math.round(pbrMap[k] * 10) / 10;
+        if (info.divYield === null && divMap[k] !== null && divMap[k] !== undefined && divMap[k] >= 0) info.divYield = Math.round(divMap[k] * 100) / 100;
       }
       let lossStreak = 0;
       for (let idx = validKeys.length - 1; idx >= 0; idx--) {
