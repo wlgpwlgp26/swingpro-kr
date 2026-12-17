@@ -168,6 +168,23 @@
       await fetchPages("up", mkt, 30);
     }
 
+    // 오늘의 주도 업종·테마 상위 종목을 스캔 유니버스에 자동 합류 (사각지대 제거!)
+    if (Array.isArray(opts.extraStocks)) {
+      for (const st of opts.extraStocks) {
+        const code = String(st.code || "").trim().toUpperCase();
+        const name = String(st.name || "").trim();
+        if (!code || map.has(code) || isExcludedStock(code, name, exclPref)) continue;
+        map.set(code, {
+          code, name, market: st.market || "KOSPI",
+          closePrice: st.closePrice || 0,
+          changeRate: st.changeRate || 0,
+          marketCapEok: st.marketCapEok || minMcap,
+          tradingValueEok: st.tradingValueEok || minTval,
+          volume: st.volume || 0
+        });
+      }
+    }
+
     const list = [];
     for (const m of map.values()) {
       if (m.closePrice <= 0) continue;
@@ -542,7 +559,7 @@
 
     const info = {
       code, latestQuarter: "", revenueYoy: null, opIncomeYoy: null,
-      isProfitable: null, debtRatio: null, roe: null, lossStreak: 0,
+      isProfitable: null, isTurnaround: false, debtRatio: null, roe: null, lossStreak: 0,
       mineRisks: [], isMineFree: true, summaryText: "실적 미확인"
     };
     try {
@@ -594,6 +611,10 @@
       info.revenueYoy = calcGrowth(revMap);
       info.opIncomeYoy = calcGrowth(opMap);
       if (opMap[latestK] !== null && opMap[latestK] !== undefined) info.isProfitable = opMap[latestK] > 0;
+      const opBase = (opMap[yoyK] !== null && opMap[yoyK] !== undefined) ? opMap[yoyK] : (prevK ? opMap[prevK] : null);
+      if (opBase !== null && opBase < 0 && opMap[latestK] !== null && opMap[latestK] > 0) {
+        info.isTurnaround = true;
+      }
 
       // 최근 부채비율 · ROE · 연속 영업적자 분기 수 (한국장 지뢰 회피 필터)
       for (let idx = validKeys.length - 1; idx >= 0; idx--) {
@@ -1478,6 +1499,28 @@
     const nearMa20 = ma20 > 0 && Math.abs(close - ma20) / ma20 <= 0.045;
     const isPullback = hasImpulse && (nearMa5 || nearMa20) && close < recHigh15 * 0.98 && impVol > 0 && avgV3 < impVol * 0.55 && close >= ma20 * 0.97;
 
+    // ④ 🔥 시동봉 (Ignition Bar): 직전 5일 거래량 건조 + 횡보 후 오늘 거래량 1.9배+ 양봉 첫 시동
+    let isIgnitionBar = false;
+    if (n >= 22) {
+      let avgV5Prev = 0, hi5P = -Infinity, lo5P = Infinity;
+      for (let k = n - 6; k < n - 1; k++) {
+        avgV5Prev += rows[k].volume;
+        if (rows[k].high > hi5P) hi5P = rows[k].high;
+        if (rows[k].low < lo5P) lo5P = rows[k].low;
+      }
+      avgV5Prev /= 5;
+      const range5P = lo5P > 0 && isFinite(lo5P) ? ((hi5P - lo5P) / lo5P) * 100 : 99;
+      const todayRet = prev.close > 0 ? ((close / prev.close) - 1) * 100 : 0;
+      const volDried = (ind.volMa20[i] || 0) > 0 && avgV5Prev <= ind.volMa20[i] * 0.72;
+      isIgnitionBar = volDried && range5P <= 12.0 && todayRet >= 2.8 && close > last.open && dcr >= 0.62 && volR >= 1.9 && close >= ma20 * 0.98;
+    }
+
+    // ⑤ 👑 52주 신고가 임박(-7% 이내) + 최근 1개월 RS 가속
+    const ret1m = n >= 22 && rows[n - 21].close > 0 ? ((close / rows[n - 21].close) - 1) * 100 : 0;
+    const ret3m = n >= 64 && rows[n - 63].close > 0 ? ((close / rows[n - 63].close) - 1) * 100 : ret1m;
+    const isNearHigh52 = distHigh >= -7.0 && rsRating >= 75 && stage === 2 && weeklyBull;
+    const isRsAccel = ret1m >= 10 && ret1m > ret3m * 0.55;
+
     // 기타 지표
     const maAlignedShort = close > ma20 && ma5 > ma20 && ma20 > ma60;
     const aboveCloud = close > (ind.cloudTop[i] ?? ma60);
@@ -1507,6 +1550,7 @@
 
     let patternScore = 0;
     if (isVcp) { patternScore += 10; badges.push("VCP응축"); pos.push(`VCP 수축 포착 (${vcpC[0]}%→${vcpC[1]}%→${vcpC[2]}%)`); }
+    if (isIgnitionBar) { patternScore += 9; badges.push("🔥시동봉"); pos.push(`시동봉 포착 (5일 거래량 건조 후 ${volR.toFixed(1)}배 양봉 첫 시동)`); }
     if (isPocketPivot) { patternScore += 9; badges.push("포켓피벗"); pos.push(`포켓 피벗 조기 돌파 (거래량 ${volR.toFixed(1)}배 · 종가강도 ${Math.round(dcr * 100)}%)`); }
     if (isHighTightFlag) { patternScore += 9; badges.push("HTF깃발"); pos.push(`하이 타이트 플래그 (45일 +${htfRallyPct}% 급등 후 타이트 응축)`); }
     if (isBbSqueeze) { patternScore += 5; badges.push("볼린저스퀴즈"); pos.push("볼린저밴드 변동성 스퀴즈(응축)"); }
@@ -1526,6 +1570,7 @@
     else if (rsRating >= 80) { momentumScore += 6; badges.push(`RS ${rsRating}`); pos.push(`상대강도 RS ${rsRating} (상위 20% 강세주)`); }
     else if (rsRating >= 70) { momentumScore += 4; }
     else if (rsRating >= 50) { momentumScore += 2; }
+    if (isNearHigh52) { momentumScore += 2; badges.push("👑신고가임박"); pos.push(`52주 신고가 -${Math.abs(distHigh).toFixed(1)}% 밀착 + 주봉 정배열${isRsAccel ? " (RS 가속)" : ""}`); }
 
     // 주도 섹터/테마 소속 가산점
     const leadingSector = (extraCtx && extraCtx.leadingSector) ? extraCtx.leadingSector : null;
@@ -1579,12 +1624,38 @@
     }
     supplyScore = Math.min(20, supplyScore);
 
+    // ⑥ 💎 조용한 세력 매집주 (최근 10일 횡보/눌림 + 외인·기관 매집 또는 OBV 신고가)
+    let hi10S = -Infinity, lo10S = Infinity;
+    for (let k = Math.max(0, n - 10); k < n; k++) {
+      if (rows[k].high > hi10S) hi10S = rows[k].high;
+      if (rows[k].low < lo10S) lo10S = rows[k].low;
+    }
+    const range10Pct = lo10S > 0 && isFinite(lo10S) ? ((hi10S - lo10S) / lo10S) * 100 : 99;
+    const quietBase = range10Pct <= 13.5 && Math.abs(disp20) <= 9.0 && close >= ma60 * 0.96;
+    const hasStealthFlow = supply && supply.dates && supply.dates.length
+      ? (supply.doubleBuyDays5d >= 2 || supply.foreignConsec >= 3 || supply.organConsec >= 3 || (instMcapPct !== null && instMcapPct >= 0.25))
+      : (isObvBreakout && close >= ma20 && volR <= 1.6);
+    const isStealthAccum = quietBase && hasStealthFlow;
+    if (isStealthAccum) {
+      supplyScore = Math.min(20, supplyScore + 2.5);
+      badges.push("💎세력매집");
+      pos.push(`조용한 세력 매집 포착 (10일 진폭 ${range10Pct.toFixed(1)}% 횡보 중 외인·기관/OBV 매집)`);
+    }
+
     let fundScore = 0;
     const mineRisks = [];
+    let isTurnaround = false;
     if (fundamental) {
       if (fundamental.isProfitable === true) fundScore += 3;
       else if (fundamental.isProfitable === false) caut.push("최근 분기 영업적자 유의");
+      if (fundamental.isTurnaround) {
+        isTurnaround = true;
+        fundScore += 4;
+        badges.push("🌱흑자전환");
+        pos.push("분기 영업이익 적자→흑자 턴어라운드!");
+      }
       if (fundamental.opIncomeYoy !== null) {
+        if (fundamental.opIncomeYoy >= 50 && fundamental.isProfitable) isTurnaround = true;
         if (fundamental.opIncomeYoy >= 25) { fundScore += 4.5; badges.push("실적고성장"); pos.push(`분기 영익 +${fundamental.opIncomeYoy}% 급성장`); }
         else if (fundamental.opIncomeYoy >= 10) fundScore += 2.5;
       }
@@ -1606,7 +1677,7 @@
     const grade = totalScore >= 80 ? "S" : totalScore >= 68 ? "A" : totalScore >= 55 ? "B" : totalScore >= 42 ? "C" : "D";
 
     const strategyType = isEp ? "EP급등" : (isVcp && isBreakout) ? "VCP돌파"
-      : isHighTightFlag ? "HTF깃발" : isPocketPivot ? "포켓피벗"
+      : isIgnitionBar ? "시동봉" : isHighTightFlag ? "HTF깃발" : isPocketPivot ? "포켓피벗"
       : isBreakout ? "돌파형" : isPullback ? "눌림목형" : isVcp ? "VCP응축"
       : (stage === 2 && maAlignedShort) ? "추세지속" : "관심종목";
 
@@ -1659,6 +1730,7 @@
       minerviniPassed, minerviniDetails: mChecks,
       isVcp, vcpContractions: vcpC, vcpDry, vcpPivot, vcpWaves,
       isPocketPivot, isHighTightFlag, htfRallyPct,
+      isIgnitionBar, isStealthAccum, isNearHigh52, isRsAccel, isTurnaround,
       isObvBreakout, isRsiBullDiv, dcr, disp20,
       weeklyBull, weekly, leadingSector, instMcapPct,
       mineRisks, isMineFree, priceAction,

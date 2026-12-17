@@ -98,6 +98,8 @@
       minerviniPassed: r.minerviniPassed, stage: r.stage, stageLabel: r.stageLabel,
       rsRating: r.rsRating, isVcp: r.isVcp, isEp: r.isEp, isBbSqueeze: r.isBbSqueeze,
       isPocketPivot: r.isPocketPivot, isHighTightFlag: r.isHighTightFlag,
+      isIgnitionBar: r.isIgnitionBar, isStealthAccum: r.isStealthAccum,
+      isNearHigh52: r.isNearHigh52, isTurnaround: r.isTurnaround,
       isObvBreakout: r.isObvBreakout, isRsiBullDiv: r.isRsiBullDiv,
       weeklyBull: r.weeklyBull, leadingSector: r.leadingSector, instMcapPct: r.instMcapPct,
       isMineFree: r.isMineFree, mineRisks: r.mineRisks,
@@ -427,10 +429,12 @@
   // ------------------------------------------------------------------
   async function buildLeadingSectorMap() {
     const map = new Map();
-    const indTop = (state.sectorData.industries || []).filter((s) => s.changeRate >= 0.8).slice(0, 3);
-    const thmTop = (state.sectorData.themes || []).filter((s) => s.changeRate >= 1.2).slice(0, 3);
+    const extraStocks = [];
+    const seenExtra = new Set();
+    const indTop = (state.sectorData.industries || []).filter((s) => s.changeRate >= 0.5).slice(0, 5);
+    const thmTop = (state.sectorData.themes || []).filter((s) => s.changeRate >= 0.8).slice(0, 5);
     const targets = [...indTop, ...thmTop];
-    if (!targets.length) return map;
+    if (!targets.length) return { map, extraStocks };
     await Promise.all(targets.map(async (sec) => {
       try {
         const stocks = await window.SwingEngine.fetchSectorStocks(sec.kind, sec.no, 15);
@@ -439,11 +443,16 @@
           if (!prev || sec.changeRate > prev.changeRate) {
             map.set(st.code, { name: sec.name, kind: sec.kind, changeRate: sec.changeRate });
           }
+          if (!seenExtra.has(st.code) && st.closePrice > 0) {
+            seenExtra.add(st.code);
+            extraStocks.push(st);
+          }
         }
       } catch (_) {}
     }));
     state.leadingSectorMap = map;
-    return map;
+    state.leadingSectorStocks = extraStocks;
+    return { map, extraStocks };
   }
 
   async function refreshLeadingSectors() {
@@ -1334,9 +1343,14 @@
       const minTradingValueEok = Number(document.getElementById("inpTval").value) || 0;
       const excludePreferred = document.getElementById("chkExclPref").checked;
 
-      setProgress(4, "유동성 상위 종목 목록 수집 중...");
+      setProgress(3, "주도 섹터·테마 대장주 & 유동성 상위 목록 수집 중...");
+      if (!state.sectorData.industries.length && !state.sectorData.themes.length) {
+        try { state.sectorData = await window.SwingEngine.fetchLeadingSectors(); renderSectors(); } catch (_) {}
+      }
+      const { extraStocks } = await buildLeadingSectorMap();
+
       const universe = await window.SwingEngine.fetchStockUniverse({
-        markets, topPerMarket, minMarketCapEok, minTradingValueEok, excludePreferred
+        markets, topPerMarket, minMarketCapEok, minTradingValueEok, excludePreferred, extraStocks
       });
       if (state.cancelled) { setProgress(0, "스캔 중지됨"); return; }
       if (!universe.length) {
@@ -1376,13 +1390,13 @@
       }
       prelim.sort((a, b) => b.totalScore - a.totalScore);
 
-      // 수급·실적 보강 범위 확대 (표준 100 / 광역 140) + 조용한 VCP/포켓피벗/HTF 종목 최우선 포함!
+      // 수급·실적 보강 범위 확대 (표준 100 / 광역 140) + 시동봉/VCP/포켓피벗/HTF/신고가임박 최우선 포함!
       const enrichLimit = topPerMarket >= 300 ? 140 : 100;
       const prioritySet = new Set();
       for (const x of prelim) {
-        if (x.isVcp || x.isPocketPivot || x.isHighTightFlag || x.isBreakout) {
+        if (x.isIgnitionBar || x.isVcp || x.isPocketPivot || x.isHighTightFlag || x.isNearHigh52 || x.isBreakout) {
           prioritySet.add(x.meta.code);
-          if (prioritySet.size >= Math.floor(enrichLimit * 0.6)) break;
+          if (prioritySet.size >= Math.floor(enrichLimit * 0.65)) break;
         }
       }
       for (const x of prelim) {
@@ -1446,7 +1460,7 @@
     e.target.textContent = open ? "필터 펼치기 ▼" : "필터 접기 ▲";
   });
 
-  ["selStrategy", "rngScore", "fltMinervini", "fltStage2", "fltRs70", "fltVcp", "fltSqueeze", "fltDoubleBuy", "fltCloud", "fltPocket", "fltHtf", "fltWeekly", "fltObv", "fltSector", "fltMineFree", "inpListSearch", "selSort"].forEach((id) => {
+  ["selStrategy", "rngScore", "fltMinervini", "fltStage2", "fltRs70", "fltVcp", "fltSqueeze", "fltDoubleBuy", "fltCloud", "fltPocket", "fltHtf", "fltWeekly", "fltObv", "fltSector", "fltMineFree", "fltIgnition", "fltStealth", "fltHigh52", "fltTurnaround", "inpListSearch", "selSort"].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener("input", () => {
@@ -1460,7 +1474,7 @@
     document.getElementById("selStrategy").value = "ALL";
     document.getElementById("rngScore").value = "0";
     document.getElementById("lblMinScore").textContent = "최소 종합점수: 0점";
-    ["fltMinervini", "fltStage2", "fltRs70", "fltVcp", "fltSqueeze", "fltDoubleBuy", "fltCloud", "fltPocket", "fltHtf", "fltWeekly", "fltObv", "fltSector", "fltMineFree"].forEach((id) => {
+    ["fltMinervini", "fltStage2", "fltRs70", "fltVcp", "fltSqueeze", "fltDoubleBuy", "fltCloud", "fltPocket", "fltHtf", "fltWeekly", "fltObv", "fltSector", "fltMineFree", "fltIgnition", "fltStealth", "fltHigh52", "fltTurnaround"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.checked = false;
     });
@@ -1480,7 +1494,15 @@
       pill.classList.add("active");
       resetAllFilterInputs();
       const pr = pill.dataset.preset;
-      if (pr === "POCKET") {
+      if (pr === "IGNITION") {
+        document.getElementById("fltIgnition").checked = true;
+      } else if (pr === "STEALTH") {
+        document.getElementById("fltStealth").checked = true;
+      } else if (pr === "HIGH52") {
+        document.getElementById("fltHigh52").checked = true;
+      } else if (pr === "TURNAROUND") {
+        document.getElementById("fltTurnaround").checked = true;
+      } else if (pr === "POCKET") {
         document.getElementById("fltPocket").checked = true;
       } else if (pr === "HTF") {
         document.getElementById("fltHtf").checked = true;
@@ -1808,6 +1830,7 @@
     let list = state.allResults.filter((r) => {
       if (r.totalScore < minScore) return false;
       if (kw && !r.meta.name.toLowerCase().includes(kw) && !r.meta.code.includes(kw)) return false;
+      if (strat === "IGNITION" && !r.isIgnitionBar) return false;
       if (strat === "POCKET" && !r.isPocketPivot) return false;
       if (strat === "HTF" && !r.isHighTightFlag) return false;
       if (strat === "BREAKOUT" && r.strategyType !== "돌파형" && r.strategyType !== "VCP돌파") return false;
@@ -1830,6 +1853,10 @@
       if (document.getElementById("fltObv").checked && !(r.isObvBreakout || r.isRsiBullDiv)) return false;
       if (document.getElementById("fltSector").checked && !r.leadingSector) return false;
       if (document.getElementById("fltMineFree").checked && r.isMineFree === false) return false;
+      if (document.getElementById("fltIgnition").checked && !r.isIgnitionBar) return false;
+      if (document.getElementById("fltStealth").checked && !r.isStealthAccum) return false;
+      if (document.getElementById("fltHigh52").checked && !r.isNearHigh52) return false;
+      if (document.getElementById("fltTurnaround").checked && !r.isTurnaround) return false;
       return true;
     });
 

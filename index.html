@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>집사러가자</title>
-  <link rel="stylesheet" href="style.css?v=26" />
+  <link rel="stylesheet" href="style.css?v=27" />
 </head>
 <body>
   <!-- 깔끔한 초슬림 상단 바 (기준일 · 버전 · 장중 강제 새로고침) -->
   <header class="app-header" style="padding:8px 14px; justify-content:space-between;">
     <div class="row" style="gap:6px;">
       <span id="hdrDateText" style="font-size:12px; font-weight:700; color:#475569;">실시간 국내 스윙</span>
-      <span class="ver-pill">v2.0</span>
+      <span class="ver-pill">v2.1</span>
     </div>
     <button class="btn btn-sm" id="btnRefreshIdx">실시간 새로고침 ↻</button>
   </header>
@@ -120,13 +120,17 @@
   <section id="page-list" class="page">
     <div class="preset-bar">
       <button class="preset-pill active" data-preset="ALL">전체</button>
+      <button class="preset-pill" data-preset="IGNITION">🔥 시동봉</button>
+      <button class="preset-pill" data-preset="STEALTH">💎 세력매집</button>
+      <button class="preset-pill" data-preset="HIGH52">👑 신고가임박</button>
+      <button class="preset-pill" data-preset="TURNAROUND">🌱 턴어라운드</button>
       <button class="preset-pill" data-preset="POCKET">⚡ 포켓피벗</button>
-      <button class="preset-pill" data-preset="LEADER_BO">🔥 주도주 돌파</button>
+      <button class="preset-pill" data-preset="LEADER_BO">🚀 주도주돌파</button>
       <button class="preset-pill" data-preset="HTF">🚩 HTF 깃발</button>
-      <button class="preset-pill" data-preset="PULLBACK">🧲 세력 눌림목</button>
-      <button class="preset-pill" data-preset="VCP_SQZ">🌪️ VCP 응축</button>
-      <button class="preset-pill" data-preset="DOUBLE_BUY">🏦 쌍끌이 수급</button>
-      <button class="preset-pill" data-preset="SECTOR">🚀 주도섹터</button>
+      <button class="preset-pill" data-preset="PULLBACK">🧲 눌림목</button>
+      <button class="preset-pill" data-preset="VCP_SQZ">🌪️ VCP응축</button>
+      <button class="preset-pill" data-preset="DOUBLE_BUY">🏦 쌍끌이</button>
+      <button class="preset-pill" data-preset="SECTOR">🌐 주도섹터</button>
     </div>
 
     <div class="card">
@@ -139,6 +143,7 @@
         <div class="row" style="margin-bottom:8px;">
           <select id="selStrategy" style="flex:1;">
             <option value="ALL">전체 전략 유형</option>
+            <option value="IGNITION">🔥 시동봉 (첫 거래량 폭발)</option>
             <option value="POCKET">포켓피벗 (조기돌파)</option>
             <option value="HTF">HTF깃발 (2차급등)</option>
             <option value="BREAKOUT">돌파형 / VCP돌파</option>
@@ -210,6 +215,22 @@
           <div class="filter-item">
             <label class="filter-label"><input type="checkbox" id="fltMineFree" /> 🛡️ 재무 지뢰 종목 제외 (적자·고부채)</label>
             <button class="help-btn" data-guide="mine_free">?</button>
+          </div>
+          <div class="filter-item">
+            <label class="filter-label"><input type="checkbox" id="fltIgnition" /> 🔥 시동봉 (거래량 건조 → 첫 폭발)</label>
+            <button class="help-btn" data-guide="discovery_radar">?</button>
+          </div>
+          <div class="filter-item">
+            <label class="filter-label"><input type="checkbox" id="fltStealth" /> 💎 조용한 세력 매집주 (횡보+매집)</label>
+            <button class="help-btn" data-guide="discovery_radar">?</button>
+          </div>
+          <div class="filter-item">
+            <label class="filter-label"><input type="checkbox" id="fltHigh52" /> 👑 52주 신고가 임박 (-7% 이내)</label>
+            <button class="help-btn" data-guide="discovery_radar">?</button>
+          </div>
+          <div class="filter-item">
+            <label class="filter-label"><input type="checkbox" id="fltTurnaround" /> 🌱 흑자전환 · 실적폭발 턴어라운드</label>
+            <button class="help-btn" data-guide="discovery_radar">?</button>
           </div>
         </div>
 
@@ -535,7 +556,7 @@
     <div class="card" style="margin-top:12px;">
       <div class="card-title">
         <span>⚙️ 앱 정보 · 백업 · API 진단</span>
-        <span class="ver-pill">v2.0</span>
+        <span class="ver-pill">v2.1</span>
       </div>
       <div style="font-size:12px; color:#475569; margin-bottom:10px; line-height:1.6;">
         • GitHub 자동 업데이트 연동됨 (재설치 없이 최신 기능 반영)<br>
@@ -572,9 +593,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=26"></script>
-  <script src="engine.js?v=26"></script>
-  <script src="chart.js?v=26"></script>
-  <script src="app.js?v=26"></script>
+  <script src="guides.js?v=27"></script>
+  <script src="engine.js?v=27"></script>
+  <script src="chart.js?v=27"></script>
+  <script src="app.js?v=27"></script>
 </body>
 </html>
