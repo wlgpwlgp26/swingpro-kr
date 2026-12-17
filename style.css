@@ -1203,3 +1203,277 @@ body.dark .sup-tbl th { background: #1B2740; color: #CBD5E1; border-color: #2B3B
 body.dark .sup-tbl td { border-color: #24324A; color: #E2E8F0; }
 body.dark .hud-bar { background: #1B2740; color: #CBD5E1; border-color: #2B3B59; }
 body.dark .nav-btn.active { color: #60A5FA; }
+
+/* =====================================================================
+   🏦 한국투자증권 (한투 MTS) 디자인 시스템 오버라이드 (v2.4)
+   - 브랜드 딥 네이비(#0E2A47) + 시그니처 오렌지골드(#F26D21) + 클린 플랫 화이트
+   ===================================================================== */
+:root {
+  --kis-navy: #0E2A47;
+  --kis-navy-2: #163B63;
+  --kis-orange: #F26D21;
+  --kis-orange-soft: #FFF4EC;
+  --kis-bg: #F2F4F7;
+  --kis-line: #E5E8EE;
+  --kis-up: #D92B2B;
+  --kis-down: #1E64DC;
+}
+
+body {
+  background: var(--kis-bg);
+  color: #191F28;
+}
+
+/* 1. 한투 MTS 딥 네이비 상단 헤더 */
+.app-header {
+  background: linear-gradient(135deg, #0B223B 0%, #13365B 100%) !important;
+  border-bottom: 1px solid #091B30 !important;
+  color: #FFFFFF;
+  padding: 10px 14px !important;
+  box-shadow: 0 2px 10px rgba(11, 34, 59, 0.16);
+}
+.kis-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #FFFFFF;
+  letter-spacing: -0.4px;
+}
+.kis-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #F26D21 0%, #E0580C 100%);
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: -0.5px;
+  box-shadow: 0 2px 6px rgba(242, 109, 33, 0.35);
+}
+#hdrDateText {
+  color: rgba(255, 255, 255, 0.78) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+}
+.app-header .ver-pill {
+  background: rgba(242, 109, 33, 0.22) !important;
+  color: #FFB07C !important;
+  border: 1px solid rgba(242, 109, 33, 0.45) !important;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-weight: 800;
+}
+.app-header .btn-sm {
+  background: rgba(255, 255, 255, 0.12);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+.app-header .btn-sm:active {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+/* 2. 한투 MTS 플랫 화이트 카드 & 시세 컬러 */
+.card {
+  border-radius: 12px;
+  border: 1px solid var(--kis-line);
+  box-shadow: 0 1px 3px rgba(14, 42, 71, 0.04);
+  padding: 14px;
+  margin-bottom: 10px;
+}
+.card-title {
+  color: var(--kis-navy);
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: -0.35px;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid #F1F3F6;
+}
+.up { color: var(--kis-up) !important; }
+.down { color: var(--kis-down) !important; }
+
+/* 지수·선물 타일 (MTS 지수판 느낌) */
+.idx-box {
+  background: #FAFBFD;
+  border: 1px solid var(--kis-line);
+  border-radius: 10px;
+  padding: 9px 8px;
+}
+.idx-box:active {
+  border-color: var(--kis-navy);
+  background: #F0F4F8;
+}
+.idx-val { color: var(--kis-navy); font-size: 14.5px; }
+
+/* 3. 한투 시그니처 버튼 & 진행 바 */
+.btn-primary {
+  background: linear-gradient(135deg, #0E2A47 0%, #163B63 100%) !important;
+  color: #FFFFFF !important;
+  border: none !important;
+  box-shadow: 0 3px 10px rgba(14, 42, 71, 0.22) !important;
+}
+.btn-primary:disabled {
+  background: #CBD5E1 !important;
+  box-shadow: none !important;
+}
+#btnQuickRadar {
+  background: linear-gradient(135deg, #F26D21 0%, #E0580C 100%) !important;
+  color: #FFFFFF !important;
+  border: none !important;
+  box-shadow: 0 3px 9px rgba(242, 109, 33, 0.26);
+}
+.prog-bar {
+  background: linear-gradient(90deg, #0E2A47, #F26D21) !important;
+}
+input:focus, select:focus {
+  border-color: var(--kis-navy) !important;
+  box-shadow: 0 0 0 2px rgba(14, 42, 71, 0.12) !important;
+}
+.filter-label input[type="checkbox"],
+input[type="range"] {
+  accent-color: var(--kis-navy);
+}
+.help-btn {
+  background: #EEF2F7;
+  color: var(--kis-navy);
+  border-color: #CBD5E1;
+}
+.help-btn:active {
+  background: var(--kis-orange);
+  color: #FFFFFF;
+  border-color: var(--kis-orange);
+}
+
+/* 4. 한투 MTS 언더라인 세그먼트 탭 (종목 상세 3단 서브탭 & 프리셋) */
+.detail-subtabs {
+  background: #FFFFFF;
+  border: 1px solid var(--kis-line);
+  border-radius: 10px;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+.dsub-btn {
+  border-radius: 0;
+  padding: 10px 4px;
+  color: #6B7280;
+  border-bottom: 2.5px solid transparent;
+  font-size: 12px;
+}
+.dsub-btn.active {
+  background: #FFFFFF;
+  color: var(--kis-navy);
+  font-weight: 800;
+  border-bottom: 2.5px solid var(--kis-orange);
+  box-shadow: none;
+}
+.preset-pill.active,
+.news-tab.active,
+.tf-btn.active {
+  background: var(--kis-navy) !important;
+  color: #FFFFFF !important;
+  border-color: var(--kis-navy) !important;
+}
+.ind-chip.active {
+  background: #EEF3F8 !important;
+  border-color: var(--kis-navy) !important;
+  color: var(--kis-navy) !important;
+}
+.ind-chip.active .chip-lbl {
+  color: var(--kis-navy) !important;
+  font-weight: 800;
+}
+
+/* 5. 추천종목 · 보유종목 카드 (MTS 관심종목 리스트 감성) */
+.stock-card,
+.hold-card {
+  border-radius: 11px;
+  border: 1px solid var(--kis-line);
+  box-shadow: none;
+  margin-bottom: 8px;
+}
+.stock-card:active {
+  border-color: var(--kis-navy);
+  background: #F7F9FC;
+}
+.tag-strat {
+  background: var(--kis-orange-soft) !important;
+  color: #C84B07 !important;
+  border-color: #FDD8BF !important;
+  font-weight: 800;
+}
+#homeBriefingCard {
+  background: linear-gradient(180deg, #F5F8FC 0%, #FFFFFF 100%) !important;
+  border: 1px solid #D3DFEE !important;
+  border-left: 3.5px solid var(--kis-orange) !important;
+}
+
+/* 6. 한투 MTS 하단 6탭 도크 (상단 오렌지 액티브 인디케이터) */
+.bottom-nav {
+  background: #FFFFFF !important;
+  border-top: 1px solid #DDE2EA !important;
+  height: 58px;
+  box-shadow: 0 -2px 10px rgba(14, 42, 71, 0.05);
+}
+.nav-btn {
+  position: relative;
+  color: #8B95A1;
+}
+.nav-btn.active {
+  color: var(--kis-navy) !important;
+  font-weight: 800;
+}
+.nav-btn.active::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 20%;
+  right: 20%;
+  height: 2.5px;
+  border-radius: 0 0 3px 3px;
+  background: var(--kis-orange);
+}
+
+/* 7. 한투 MTS 다크 모드 일관성 보강 */
+body.dark {
+  background: #0A1220;
+}
+body.dark .app-header {
+  background: linear-gradient(135deg, #071424 0%, #0E2642 100%) !important;
+  border-bottom-color: #1A3150 !important;
+}
+body.dark .card-title {
+  color: #F1F5F9;
+  border-bottom-color: #1F2E47;
+}
+body.dark .detail-subtabs {
+  background: #131C31;
+  border-color: #24324A;
+}
+body.dark .dsub-btn.active {
+  background: #131C31;
+  color: #FFFFFF;
+  border-bottom-color: var(--kis-orange);
+}
+body.dark .bottom-nav {
+  background: #0D1628 !important;
+  border-top-color: #1E2D45 !important;
+}
+body.dark .nav-btn.active {
+  color: #FFFFFF !important;
+}
+body.dark #homeBriefingCard {
+  background: #131C31 !important;
+  border-color: #24324A !important;
+  border-left: 3.5px solid var(--kis-orange) !important;
+}
+body.dark .btn-primary {
+  background: linear-gradient(135deg, #1A4473 0%, #0E2A47 100%) !important;
+}
