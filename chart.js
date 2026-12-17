@@ -290,7 +290,13 @@
       const ctx = canvas.getContext("2d");
       ctx.scale(dpr, dpr);
 
-      ctx.fillStyle = "#FFFFFF";
+      const isDark = document.body.classList.contains("dark");
+      const bgClr = isDark ? "#0F172A" : "#FFFFFF";
+      const axisSepClr = isDark ? "#334155" : "#E2E8F0";
+      const gridClr = isDark ? "#1E293B" : "#F1F5F9";
+      const txtClr = isDark ? "#94A3B8" : "#64748B";
+
+      ctx.fillStyle = bgClr;
       ctx.fillRect(0, 0, cssW, cssH);
 
       if (!this.rows.length || !this.ind) {
@@ -350,7 +356,7 @@
       const priceOfY = (y) => yMax - ((y - padT) / priceH) * (yMax - yMin);
 
       // 우측 축 구분선
-      ctx.strokeStyle = "#E2E8F0";
+      ctx.strokeStyle = axisSepClr;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padL + plotW, padT - 6);
@@ -358,8 +364,8 @@
       ctx.stroke();
 
       // 가격 가로 그리드 & 눈금
-      ctx.strokeStyle = "#F1F5F9";
-      ctx.fillStyle = "#64748B";
+      ctx.strokeStyle = gridClr;
+      ctx.fillStyle = txtClr;
       ctx.font = "10px sans-serif";
       ctx.textAlign = "left";
       for (let g = 0; g <= 4; g++) {

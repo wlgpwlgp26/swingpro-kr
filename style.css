@@ -1120,3 +1120,86 @@ table.sup-tbl th {
 input[type="range"] {
   accent-color: #2563EB;
 }
+
+/* 🌙 프리미엄 다크 모드 */
+body.dark {
+  background: #0B1120;
+  color: #E2E8F0;
+}
+body.dark .app-header,
+body.dark .bottom-nav {
+  background: rgba(15, 23, 42, 0.96);
+  border-color: #1E293B;
+}
+body.dark .card,
+body.dark .guide-accordion,
+body.dark .modal-box,
+body.dark .modal-head,
+body.dark .stock-card,
+body.dark .hold-card,
+body.dark .ac-dropdown,
+body.dark .min-dropdown {
+  background: #131C31;
+  border-color: #24324A;
+  color: #E2E8F0;
+}
+body.dark .card-title,
+body.dark .sc-name,
+body.dark .idx-val,
+body.dark .macro-val,
+body.dark .news-tit,
+body.dark .guide-acc-head,
+body.dark .modal-body h4 {
+  color: #F1F5F9 !important;
+}
+body.dark .idx-box,
+body.dark .macro-box,
+body.dark .sector-box,
+body.dark .plan-box,
+body.dark .bt-box,
+body.dark .inv-card,
+body.dark .modal-body .g-sec,
+body.dark .detail-subtabs,
+body.dark .sim-box {
+  background: #1B2740 !important;
+  border-color: #2B3B59 !important;
+  color: #CBD5E1;
+}
+body.dark .dsub-btn { color: #94A3B8; }
+body.dark .dsub-btn.active { background: #0F172A; color: #60A5FA; }
+body.dark input[type="text"],
+body.dark input[type="number"],
+body.dark select,
+body.dark textarea {
+  background: #0F172A;
+  color: #F1F5F9;
+  border-color: #334155;
+}
+body.dark .btn,
+body.dark .preset-pill,
+body.dark .news-tab,
+body.dark .tf-btn,
+body.dark .ind-chip {
+  background: #1B2740;
+  color: #CBD5E1;
+  border-color: #334155;
+}
+body.dark .btn-primary,
+body.dark .preset-pill.active,
+body.dark .news-tab.active,
+body.dark .tf-btn.active,
+body.dark .ind-chip.active {
+  background: #2563EB;
+  color: #FFFFFF;
+  border-color: #2563EB;
+}
+body.dark .tag,
+body.dark .tag-q {
+  background: #1E293B;
+  color: #CBD5E1;
+  border-color: #334155;
+}
+body.dark .sup-tbl th { background: #1B2740; color: #CBD5E1; border-color: #2B3B59; }
+body.dark .sup-tbl td { border-color: #24324A; color: #E2E8F0; }
+body.dark .hud-bar { background: #1B2740; color: #CBD5E1; border-color: #2B3B59; }
+body.dark .nav-btn.active { color: #60A5FA; }

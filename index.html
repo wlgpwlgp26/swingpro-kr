@@ -4,16 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>집사러가자</title>
-  <link rel="stylesheet" href="style.css?v=27" />
+  <link rel="stylesheet" href="style.css?v=28" />
 </head>
 <body>
-  <!-- 깔끔한 초슬림 상단 바 (기준일 · 버전 · 장중 강제 새로고침) -->
+  <!-- 깔끔한 초슬림 상단 바 (기준일 · 버전 · 다크모드 · 실시간 새로고침) -->
   <header class="app-header" style="padding:8px 14px; justify-content:space-between;">
     <div class="row" style="gap:6px;">
       <span id="hdrDateText" style="font-size:12px; font-weight:700; color:#475569;">실시간 국내 스윙</span>
-      <span class="ver-pill">v2.1</span>
+      <span class="ver-pill">v2.2</span>
     </div>
-    <button class="btn btn-sm" id="btnRefreshIdx">실시간 새로고침 ↻</button>
+    <div class="row" style="gap:5px;">
+      <button class="btn btn-sm" id="btnDarkMode" title="다크 모드 전환" style="padding:4px 8px;">🌙</button>
+      <button class="btn btn-sm" id="btnRefreshIdx">새로고침 ↻</button>
+    </div>
   </header>
 
   <!-- TAB 1: 시장·스캔 -->
@@ -91,8 +94,9 @@
       <label class="filter-label" style="margin-bottom:10px;">
         <input type="checkbox" id="chkExclPref" checked /> 우선주 · 스팩 · ETF/리츠 제외
       </label>
-      <div class="row">
-        <button class="btn btn-primary btn-full" id="btnScan">🚀 스윙 종목 스캔 시작</button>
+      <div class="row" style="gap:6px;">
+        <button class="btn btn-primary" id="btnScan" style="flex:1.4;">🚀 전체 스윙 스캔</button>
+        <button class="btn" id="btnQuickRadar" style="flex:1; background:#FFFBEB; color:#B45309; border-color:#FDE68A; white-space:nowrap;">⚡ 5초 퀵 레이더</button>
         <button class="btn btn-danger" id="btnStop" style="display:none; white-space:nowrap;">중지</button>
       </div>
       <div class="prog-wrap">
@@ -463,10 +467,14 @@
         <div id="dScoreBars"></div>
       </div>
 
-      <!-- 전문가 핵심 진단 & 미너비니 체크리스트 -->
+      <!-- 전문가 핵심 진단 & 최근 4분기 실적 추이 + DART 공시 -->
       <div class="card">
-        <div class="card-title">💡 전문가 기법 진단 &amp; 분기 실적</div>
+        <div class="card-title">
+          <span>💡 전문가 기법 진단 &amp; 4분기 실적</span>
+          <button class="btn btn-sm" id="btnOpenDart" style="padding:3px 8px; font-size:11px;">📑 전자공시 ↗</button>
+        </div>
         <div id="dExpertMeta" style="font-size:12px; color:#334155; margin-bottom:8px; line-height:1.65;"></div>
+        <div id="dQuarterTable" style="margin-bottom:8px;"></div>
         <div id="dPosReasons" style="font-size:12px; color:#047857; font-weight:600; line-height:1.65;"></div>
         <div id="dCautReasons" style="font-size:12px; color:#B45309; font-weight:600; line-height:1.65; margin-top:6px;"></div>
       </div>
@@ -556,7 +564,7 @@
     <div class="card" style="margin-top:12px;">
       <div class="card-title">
         <span>⚙️ 앱 정보 · 백업 · API 진단</span>
-        <span class="ver-pill">v2.1</span>
+        <span class="ver-pill">v2.2</span>
       </div>
       <div style="font-size:12px; color:#475569; margin-bottom:10px; line-height:1.6;">
         • GitHub 자동 업데이트 연동됨 (재설치 없이 최신 기능 반영)<br>
@@ -593,9 +601,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=27"></script>
-  <script src="engine.js?v=27"></script>
-  <script src="chart.js?v=27"></script>
-  <script src="app.js?v=27"></script>
+  <script src="guides.js?v=28"></script>
+  <script src="engine.js?v=28"></script>
+  <script src="chart.js?v=28"></script>
+  <script src="app.js?v=28"></script>
 </body>
 </html>

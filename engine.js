@@ -560,7 +560,7 @@
     const info = {
       code, latestQuarter: "", revenueYoy: null, opIncomeYoy: null,
       isProfitable: null, isTurnaround: false, debtRatio: null, roe: null, lossStreak: 0,
-      mineRisks: [], isMineFree: true, summaryText: "실적 미확인"
+      mineRisks: [], isMineFree: true, quarters: [], summaryText: "실적 미확인"
     };
     try {
       const data = JSON.parse(await nativeHttpGet(`https://m.stock.naver.com/api/stock/${code}/finance/quarter`));
@@ -639,6 +639,14 @@
       if (info.roe !== null && info.roe < 0) mines.push(`ROE 음수(${info.roe}%)`);
       info.mineRisks = mines;
       info.isMineFree = mines.length === 0;
+
+      // 최근 4개 분기 실적 추이 (매출·영업이익·부채비율)
+      info.quarters = validKeys.slice(-4).map((k) => ({
+        q: `${k.slice(2, 4)}.${k.slice(4)}`,
+        rev: revMap[k] !== undefined ? revMap[k] : null,
+        op: opMap[k] !== undefined ? opMap[k] : null,
+        debt: debtMap[k] !== undefined ? debtMap[k] : null
+      }));
 
       const parts = [];
       if (info.revenueYoy !== null) parts.push(`매출 ${info.revenueYoy >= 0 ? "+" : ""}${info.revenueYoy.toFixed(1)}%`);
