@@ -37,6 +37,7 @@
       this.showFibo = false;
       this.showVolProfile = false;
       this.showSr = false;
+      this.showWave = false;
       this.showBacktest = false;
       this.showVwap = true;
 
@@ -605,6 +606,61 @@
           ctx.font = "bold 9px sans-serif";
           ctx.textAlign = "left";
           ctx.fillText(txt, padL + 4, y - 2);
+        }
+      }
+
+      // 6-A2) [파동·추세] 칩 ON 시: ZigZag 파동 + 다우(HH/HL) + 엘리어트 참고번호 + 자동 사선 추세선
+      if (this.showWave && this.timeframe === "day" && this.priceAction && this.priceAction.zigzag && this.priceAction.zigzag.length >= 2) {
+        const zz = this.priceAction.zigzag;
+        // 1) ZigZag 파동선
+        ctx.strokeStyle = "rgba(99, 102, 241, 0.72)";
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 2]);
+        ctx.beginPath();
+        let zzStarted = false;
+        for (const p of zz) {
+          if (p.idx < start || p.idx > end) continue;
+          const x = xOf(p.idx), y = yPrice(p.price);
+          if (!zzStarted) { ctx.moveTo(x, y); zzStarted = true; }
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 2) 다우 이론 HH/HL/LH/LL + 엘리어트 참고 번호
+        ctx.font = "bold 9px sans-serif";
+        ctx.textAlign = "center";
+        for (const p of zz) {
+          if (p.idx < start || p.idx > end) continue;
+          const x = xOf(p.idx), y = yPrice(p.price);
+          const lbl = `${p.ew || ""}${p.dow || ""}`;
+          if (!lbl) continue;
+          const isHi = p.type === "H";
+          ctx.fillStyle = (p.dow === "HH" || p.dow === "HL") ? "#059669" : (p.dow === "LH" || p.dow === "LL") ? "#E11D48" : "#4F46E5";
+          ctx.fillText(lbl, x, isHi ? Math.max(padT + 10, y - 5) : Math.min(padT + priceH - 3, y + 11));
+        }
+
+        // 3) 자동 사선 추세선 (지지 추세선 녹색 / 저항 추세선 빨강, 우측 끝까지 연장)
+        const tl = this.priceAction.trendLines;
+        const drawExtLine = (pair, clr) => {
+          if (!pair || pair.length < 2) return;
+          const [p1, p2] = pair;
+          if (p2.idx <= p1.idx) return;
+          const slope = (p2.price - p1.price) / (p2.idx - p1.idx);
+          const x1 = xOf(Math.max(start, p1.idx));
+          const y1 = yPrice(p1.price + slope * (Math.max(start, p1.idx) - p1.idx));
+          const x2 = xOf(end);
+          const y2 = yPrice(p1.price + slope * (end - p1.idx));
+          ctx.strokeStyle = clr;
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.moveTo(x1, Math.max(padT, Math.min(padT + priceH, y1)));
+          ctx.lineTo(x2, Math.max(padT, Math.min(padT + priceH, y2)));
+          ctx.stroke();
+        };
+        if (tl) {
+          drawExtLine(tl.upLine, "rgba(5, 150, 105, 0.78)");
+          drawExtLine(tl.downLine, "rgba(225, 29, 72, 0.72)");
         }
       }
 

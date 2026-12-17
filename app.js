@@ -1962,21 +1962,31 @@
     };
 
     const srClr = pa.srBias === "BULL" ? "#047857" : pa.srBias === "BEAR" ? "#DC2626" : "#334155";
+    const dow = pa.dowTheory;
+    const dowClr = dow && dow.bias === "BULL" ? "#047857" : dow && dow.bias === "BEAR" ? "#DC2626" : "#475569";
+    const nve = pa.nveTargets;
+    const nveHtml = nve
+      ? `<div style="margin-top:6px; padding-top:6px; border-top:1px dashed #DDD6FE; font-size:11px; color:#4C1D95;">
+           <b>📐 일목 ${nve.dir === "UP" ? "상승" : "하락"} N·V·E 계산치:</b>
+           N(ABCD) <b>${nve.N.toLocaleString()}원</b> · V <b>${nve.V.toLocaleString()}원</b> · E <b>${nve.E.toLocaleString()}원</b>
+         </div>`
+      : "";
     card.innerHTML = `
       <div class="card-title">
-        <span>🕯️ 캔들 · 차트패턴 · 지지/저항 · 대칭폭</span>
+        <span>🕯️ 캔들 · 차트패턴 · 다우 · 대칭폭</span>
         <button class="help-btn" id="btnHelpPa">?</button>
       </div>
       <div style="font-size:12px; font-weight:700; color:${srClr}; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:7px 9px; margin-bottom:8px;">
         ${pa.srStatus}<br>
         <span style="font-size:11px; color:#64748B; font-weight:600;">핵심 지지 ${pa.support1 ? pa.support1.toLocaleString() + "원" : "-"} &nbsp;|&nbsp; 핵심 저항 ${pa.resist1 ? pa.resist1.toLocaleString() + "원" : "-"}</span>
+        ${dow ? `<div style="font-size:11.5px; color:${dowClr}; margin-top:3px;">🌊 ${dow.label} <span style="font-size:10.5px; color:#64748B; font-weight:500;">(차트 [파동·추세] 칩으로 확인)</span></div>` : ""}
       </div>
       <div style="margin-bottom:7px;">
         <div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:3px;">🕯️ 최근 캔들 모양</div>
         <div class="sc-meta">${tagHtml(pa.candles, "특이 반전 캔들 없음 (일반 봉)")}</div>
       </div>
       <div style="margin-bottom:9px;">
-        <div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:3px;">📐 클래식 차트 패턴</div>
+        <div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:3px;">📐 클래식 차트 패턴 (이중바닥·H&amp;S·삼각수렴)</div>
         <div class="sc-meta">${tagHtml(pa.chartPatterns, "뚜렷한 클래식 패턴 미형성")}</div>
       </div>
       ${mm ? `
@@ -1992,6 +2002,7 @@
             <div style="font-size:13px; font-weight:800; color:#DC2626;">${mm.symDownTarget.toLocaleString()}원 <span style="font-size:11px;">(${mm.symDownPct}%)</span></div>
           </div>
         </div>
+        ${nveHtml}
         <div style="font-size:10.5px; color:#64748B; margin-top:5px;">※ 기준 구간: 고점 ${mm.swingHi.toLocaleString()}원 ↔ 저점 ${mm.swingLo.toLocaleString()}원 (차트 [지지·저항] 칩으로 선 표시)</div>
       </div>` : ""}
     `;
@@ -2411,6 +2422,7 @@
   bindChip("togFibo", "chipFibo", "showFibo");
   bindChip("togVolProf", "chipVolProf", "showVolProfile");
   bindChip("togSr", "chipSr", "showSr");
+  bindChip("togWave", "chipWave", "showWave");
   bindChip("togBt", "chipBt", "showBacktest");
   bindChip("togVwap", "chipVwap", "showVwap");
 

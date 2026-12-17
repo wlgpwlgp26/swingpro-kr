@@ -1060,8 +1060,20 @@
       srBias = "BULL";
     }
 
-    // 4) 클래식 차트 패턴 탐지 (이중바닥 W / 이중천장 M / 삼각수렴 / 박스권)
+    // 4) 클래식 차트 패턴 탐지 (이중바닥 W / 이중천장 M / 헤드앤숄더 / 삼각수렴 / 박스권)
     const chartPatterns = [];
+    if (pivH.length >= 3) {
+      const h1 = pivH[pivH.length - 3], h2 = pivH[pivH.length - 2], h3 = pivH[pivH.length - 1];
+      if (h2.price > h1.price * 1.03 && h2.price > h3.price * 1.03 && Math.abs(h1.price - h3.price) / h1.price <= 0.055) {
+        chartPatterns.push({ name: "헤드앤숄더(H&S) 고점 경계", bias: "BEAR" });
+      }
+    }
+    if (pivL.length >= 3) {
+      const l1 = pivL[pivL.length - 3], l2 = pivL[pivL.length - 2], l3 = pivL[pivL.length - 1];
+      if (l2.price < l1.price * 0.97 && l2.price < l3.price * 0.97 && Math.abs(l1.price - l3.price) / l1.price <= 0.055) {
+        chartPatterns.push({ name: "역헤드앤숄더 (바닥 반전)", bias: "BULL" });
+      }
+    }
     if (pivL.length >= 2) {
       const l1 = pivL[pivL.length - 2], l2 = pivL[pivL.length - 1];
       if (l2.idx - l1.idx >= 6 && Math.abs(l1.price - l2.price) / l1.price <= 0.038) {
@@ -1141,6 +1153,83 @@
       symDownTarget, symDownPct
     };
 
+    // 6) ZigZag 교대 피벗 · 다우 이론 (HH/HL/LH/LL + 자동 추세선) · 일목 N·V·E 계산치 · 엘리어트 참고 파동
+    const allPiv = [
+      ...pivH.map((p) => ({ idx: p.idx, type: "H", price: p.price })),
+      ...pivL.map((p) => ({ idx: p.idx, type: "L", price: p.price }))
+    ].sort((a, b) => a.idx - b.idx);
+    const zz = [];
+    for (const p of allPiv) {
+      if (!zz.length) { zz.push(p); continue; }
+      const top = zz[zz.length - 1];
+      if (top.type === p.type) {
+        if ((p.type === "H" && p.price > top.price) || (p.type === "L" && p.price < top.price)) {
+          zz[zz.length - 1] = p;
+        }
+      } else {
+        zz.push(p);
+      }
+    }
+
+    // 다우 이론 HH/HL/LH/LL 라벨링
+    let lastH = null, lastL = null;
+    for (const p of zz) {
+      if (p.type === "H") {
+        p.dow = lastH ? (p.price >= lastH.price * 1.003 ? "HH" : "LH") : "H";
+        lastH = p;
+      } else {
+        p.dow = lastL ? (p.price >= lastL.price * 1.003 ? "HL" : "LL") : "L";
+        lastL = p;
+      }
+    }
+    const zzH = zz.filter((p) => p.type === "H");
+    const zzL = zz.filter((p) => p.type === "L");
+    const latestH = zzH.length ? zzH[zzH.length - 1] : null;
+    const latestL = zzL.length ? zzL[zzL.length - 1] : null;
+    let dowLabel = "다우 중립/전환 구간", dowBias = "NEUTRAL";
+    if (latestH && latestL) {
+      if (latestH.dow === "HH" && latestL.dow === "HL") { dowLabel = "다우 상승 추세 (HH·HL 고점↑ 저점↑)"; dowBias = "BULL"; }
+      else if (latestH.dow === "LH" && latestL.dow === "LL") { dowLabel = "다우 하락 추세 (LH·LL 고점↓ 저점↓)"; dowBias = "BEAR"; }
+      else if (latestL.dow === "HL") { dowLabel = "다우 저점 상승 (HL · 추세 유지)"; dowBias = "BULL"; }
+      else if (latestH.dow === "LH") { dowLabel = "다우 고점 하락 (LH · 저항 경계)"; dowBias = "BEAR"; }
+    }
+
+    // 자동 사선 추세선 (최근 2개 저점 지지선 & 최근 2개 고점 저항선)
+    const trendLines = {
+      upLine: zzL.length >= 2 ? [zzL[zzL.length - 2], zzL[zzL.length - 1]] : null,
+      downLine: zzH.length >= 2 ? [zzH[zzH.length - 2], zzH[zzH.length - 1]] : null
+    };
+
+    // 엘리어트 참고 파동 라벨 (최근 5개 교대 피벗에 ①②③④⑤ 또는 ⓐⓑⓒ 부여 — 참고용)
+    const recentZz = zz.slice(-5);
+    const waveNumsUp = ["①", "②", "③", "④", "⑤"];
+    const waveNumsDn = ["ⓐ", "ⓑ", "ⓒ"];
+    if (dowBias === "BEAR") {
+      const tail3 = recentZz.slice(-3);
+      tail3.forEach((p, idx) => { p.ew = waveNumsDn[idx] || ""; });
+    } else {
+      recentZz.forEach((p, idx) => { p.ew = waveNumsUp[idx] || ""; });
+    }
+
+    // 일목균형표 3대 가격론 (N · V · E 계산치 · ABCD 대칭)
+    let nveTargets = null;
+    if (zz.length >= 3) {
+      const A = zz[zz.length - 3], B = zz[zz.length - 2], C = zz[zz.length - 1];
+      if (A.price < B.price && C.price < B.price) {
+        // 상승 N파동 (A저 → B고 → C눌림)
+        const nVal = roundKrxPrice(C.price + (B.price - A.price));
+        const vVal = roundKrxPrice(B.price + (B.price - C.price));
+        const eVal = roundKrxPrice(B.price + (B.price - A.price));
+        nveTargets = { dir: "UP", N: nVal, V: vVal, E: eVal };
+      } else if (A.price > B.price && C.price > B.price) {
+        // 하락 N파동 (A고 → B저 → C반등)
+        const nVal = roundKrxPrice(Math.max(cur * 0.45, C.price - (A.price - B.price)));
+        const vVal = roundKrxPrice(Math.max(cur * 0.45, B.price - (C.price - B.price)));
+        const eVal = roundKrxPrice(Math.max(cur * 0.45, B.price - (A.price - B.price)));
+        nveTargets = { dir: "DOWN", N: nVal, V: vVal, E: eVal };
+      }
+    }
+
     return {
       candles,
       chartPatterns,
@@ -1148,7 +1237,11 @@
       resist1,
       srStatus,
       srBias,
-      measuredMove
+      measuredMove,
+      dowTheory: { label: dowLabel, bias: dowBias },
+      zigzag: zz.slice(-8),
+      trendLines,
+      nveTargets
     };
   }
 
@@ -2665,6 +2758,10 @@
       }
       if (pa.srBias === "BULL") { score += 3; bullFactors.push(pa.srStatus); }
       else if (pa.srBias === "BEAR") { score -= 4; bearFactors.push(pa.srStatus); }
+      if (pa.dowTheory) {
+        if (pa.dowTheory.bias === "BULL") { score += 3; bullFactors.push(pa.dowTheory.label); }
+        else if (pa.dowTheory.bias === "BEAR") { score -= 3.5; bearFactors.push(pa.dowTheory.label); }
+      }
     }
 
     const upProb = Math.max(15, Math.min(85, Math.round(score)));
