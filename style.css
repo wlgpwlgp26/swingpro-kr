@@ -922,19 +922,20 @@ table.sup-tbl th {
   font-size: 12.5px;
 }
 
-/* 하단 유리질감 화이트 탭바 */
+/* 하단 유리질감 화이트 탭바 (6탭 균등 1줄 맞춤) */
 .bottom-nav {
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
-  height: 62px;
+  height: 60px;
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-top: 1px solid #E5E9F0;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  padding: 0 2px;
   z-index: 30;
   box-shadow: 0 -2px 12px rgba(15, 23, 42, 0.04);
 }
@@ -948,13 +949,14 @@ table.sup-tbl th {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  font-size: 10px;
+  min-width: 0;
+  font-size: 9.5px;
   font-weight: 700;
   cursor: pointer;
-  padding: 2px 0;
+  padding: 4px 0;
   white-space: nowrap;
 }
-.nav-btn .ico { font-size: 17px; }
+.nav-btn .ico { font-size: 16px; line-height: 1.1; }
 .nav-btn.active { color: #2563EB; }
 
 /* 종목 상세 3단 세그먼트 서브탭 (스크롤 대폭 축소 · 깔끔 정리) */
