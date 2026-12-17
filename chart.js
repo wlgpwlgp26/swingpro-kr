@@ -17,6 +17,7 @@
       this.rows = [];
       this.ind = null;
       this.tradePlan = null;
+      this.priceAction = null;
       this.meta = null;
       this.timeframe = "day";
       this.backtestTrades = [];
@@ -35,6 +36,7 @@
       this.showLevels = true;
       this.showFibo = false;
       this.showVolProfile = false;
+      this.showSr = false;
       this.showBacktest = false;
       this.showVwap = true;
 
@@ -55,10 +57,11 @@
       this._bindEvents();
     }
 
-    setData({ rows, ind, tradePlan, meta, timeframe, backtestTrades, myBuyPrice, myStopLoss, myTarget1 }) {
+    setData({ rows, ind, tradePlan, priceAction, meta, timeframe, backtestTrades, myBuyPrice, myStopLoss, myTarget1 }) {
       this.rows = rows || [];
       this.ind = ind || null;
       this.tradePlan = tradePlan || null;
+      if (priceAction !== undefined) this.priceAction = priceAction || null;
       this.meta = meta || null;
       this.timeframe = timeframe || "day";
       if (backtestTrades !== undefined) this.backtestTrades = backtestTrades || [];
@@ -575,6 +578,33 @@
           ctx.font = "bold 9px sans-serif";
           ctx.textAlign = "right";
           ctx.fillText(tag, padL + plotW - 3, y - 2);
+        }
+      }
+
+      // 6-A) 핵심 지지·저항선 & 대칭폭 라인 ([지지·저항] 칩 ON 시)
+      if (this.showSr && this.priceAction) {
+        const pa = this.priceAction;
+        const mm = pa.measuredMove;
+        const srLines = [
+          ...(pa.resist1 ? [[pa.resist1, "#E11D48", [6, 3], `저항 ${pa.resist1.toLocaleString()}`]] : []),
+          ...(pa.support1 ? [[pa.support1, "#2563EB", [6, 3], `지지 ${pa.support1.toLocaleString()}`]] : []),
+          ...(mm && mm.symUpTarget ? [[mm.symUpTarget, "#059669", [2, 3], `대칭↑ ${mm.symUpTarget.toLocaleString()}`]] : []),
+          ...(mm && mm.symDownTarget ? [[mm.symDownTarget, "#7C3AED", [2, 3], `대칭↓ ${mm.symDownTarget.toLocaleString()}`]] : [])
+        ];
+        for (const [val, clr, dash, txt] of srLines) {
+          if (val < yMin || val > yMax) continue;
+          const y = yPrice(val);
+          ctx.strokeStyle = clr;
+          ctx.lineWidth = 1.25;
+          ctx.setLineDash(dash);
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = "rgba(255,255,255,0.92)";
+          ctx.fillRect(padL + 2, y - 11, 92, 11);
+          ctx.fillStyle = clr;
+          ctx.font = "bold 9px sans-serif";
+          ctx.textAlign = "left";
+          ctx.fillText(txt, padL + 4, y - 2);
         }
       }
 

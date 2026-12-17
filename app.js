@@ -1943,6 +1943,62 @@
     if (hb) hb.addEventListener("click", () => openGuideModal("chart_prob"));
   }
 
+  function renderPriceActionCard(a) {
+    const card = document.getElementById("dPriceActionCard");
+    if (!card || !a) return;
+    const pa = a.priceAction || (a.rows ? window.SwingEngine.analyzePriceAction(a.rows, a.ind) : null);
+    if (!pa) { card.style.display = "none"; return; }
+    card.style.display = "block";
+    const mm = pa.measuredMove;
+
+    const tagHtml = (items, emptyTxt) => {
+      if (!items || !items.length) return `<span style="color:#94A3B8; font-size:11.5px;">${emptyTxt}</span>`;
+      return items.map((it) => {
+        const st = it.bias === "BULL" ? "background:#ECFDF5;color:#047857;border-color:#A7F3D0;"
+          : it.bias === "BEAR" ? "background:#FEF2F2;color:#DC2626;border-color:#FECACA;"
+          : "background:#F8FAFC;color:#475569;border-color:#CBD5E1;";
+        return `<span class="tag" style="${st}">${it.name}</span>`;
+      }).join("");
+    };
+
+    const srClr = pa.srBias === "BULL" ? "#047857" : pa.srBias === "BEAR" ? "#DC2626" : "#334155";
+    card.innerHTML = `
+      <div class="card-title">
+        <span>🕯️ 캔들 · 차트패턴 · 지지/저항 · 대칭폭</span>
+        <button class="help-btn" id="btnHelpPa">?</button>
+      </div>
+      <div style="font-size:12px; font-weight:700; color:${srClr}; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:7px 9px; margin-bottom:8px;">
+        ${pa.srStatus}<br>
+        <span style="font-size:11px; color:#64748B; font-weight:600;">핵심 지지 ${pa.support1 ? pa.support1.toLocaleString() + "원" : "-"} &nbsp;|&nbsp; 핵심 저항 ${pa.resist1 ? pa.resist1.toLocaleString() + "원" : "-"}</span>
+      </div>
+      <div style="margin-bottom:7px;">
+        <div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:3px;">🕯️ 최근 캔들 모양</div>
+        <div class="sc-meta">${tagHtml(pa.candles, "특이 반전 캔들 없음 (일반 봉)")}</div>
+      </div>
+      <div style="margin-bottom:9px;">
+        <div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:3px;">📐 클래식 차트 패턴</div>
+        <div class="sc-meta">${tagHtml(pa.chartPatterns, "뚜렷한 클래식 패턴 미형성")}</div>
+      </div>
+      ${mm ? `
+      <div style="background:#FAF5FF; border:1px solid #E9D5FF; border-radius:8px; padding:8px 10px;">
+        <div style="font-size:11.5px; font-weight:800; color:#6B21A8; margin-bottom:5px;">📏 1:1 대칭 상승·하락폭 측정 (파동폭 ${mm.waveHeight.toLocaleString()}원 · ${mm.wavePct}%)</div>
+        <div class="row" style="gap:6px; font-size:11.5px;">
+          <div style="flex:1; background:#FFFFFF; border:1px solid #A7F3D0; border-radius:7px; padding:6px 8px;">
+            <div style="font-size:10px; color:#047857; font-weight:700;">저항 돌파 시 대칭 상승</div>
+            <div style="font-size:13px; font-weight:800; color:#047857;">${mm.symUpTarget.toLocaleString()}원 <span style="font-size:11px;">(+${mm.symUpPct}%)</span></div>
+          </div>
+          <div style="flex:1; background:#FFFFFF; border:1px solid #FECACA; border-radius:7px; padding:6px 8px;">
+            <div style="font-size:10px; color:#DC2626; font-weight:700;">지지 이탈 시 대칭 하락</div>
+            <div style="font-size:13px; font-weight:800; color:#DC2626;">${mm.symDownTarget.toLocaleString()}원 <span style="font-size:11px;">(${mm.symDownPct}%)</span></div>
+          </div>
+        </div>
+        <div style="font-size:10.5px; color:#64748B; margin-top:5px;">※ 기준 구간: 고점 ${mm.swingHi.toLocaleString()}원 ↔ 저점 ${mm.swingLo.toLocaleString()}원 (차트 [지지·저항] 칩으로 선 표시)</div>
+      </div>` : ""}
+    `;
+    const hb = document.getElementById("btnHelpPa");
+    if (hb) hb.addEventListener("click", () => openGuideModal("price_action"));
+  }
+
   function renderDetailBacktest(a) {
     if (!a || !a.rows || !a.ind) return;
     const feeEl = document.getElementById("chkBtFee");
@@ -2085,6 +2141,7 @@
 
     // 1년 백테스트 계산 & 표시 (트레일링 분할 vs 고정 1:2)
     renderDetailBacktest(a);
+    renderPriceActionCard(a);
 
     // 5대 점수 바
     document.getElementById("dTotalScore").textContent = a.totalScore;
@@ -2199,17 +2256,17 @@
     const myStop = held ? held.stopLoss : null;
     const myT1 = held ? held.target1 : null;
     if (tf === "day") {
-      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
+      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, priceAction: a.priceAction, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
       return;
     }
     document.getElementById("chartHud").textContent = `${tf} 차트 데이터를 불러오는 중...`;
     const res = await window.SwingEngine.fetchTimeframeChart(a.meta.code, tf);
     if (!res || !res.rows.length) {
       document.getElementById("chartHud").textContent = `${tf} 데이터가 없어 일봉으로 표시합니다.`;
-      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
+      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, priceAction: a.priceAction, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
       return;
     }
-    chart.setData({ rows: res.rows, ind: res.ind, tradePlan: a.tradePlan, meta: a.meta, timeframe: tf, backtestTrades: [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
+    chart.setData({ rows: res.rows, ind: res.ind, tradePlan: a.tradePlan, priceAction: a.priceAction, meta: a.meta, timeframe: tf, backtestTrades: [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
   }
 
   async function loadOrderBook(code) {
@@ -2353,6 +2410,7 @@
   bindChip("togLvl", "chipLvl", "showLevels");
   bindChip("togFibo", "chipFibo", "showFibo");
   bindChip("togVolProf", "chipVolProf", "showVolProfile");
+  bindChip("togSr", "chipSr", "showSr");
   bindChip("togBt", "chipBt", "showBacktest");
   bindChip("togVwap", "chipVwap", "showVwap");
 

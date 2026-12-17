@@ -934,6 +934,224 @@
     return Math.round(price / step) * step;
   }
 
+  /**
+   * 캔들 모양 · 클래식 차트 패턴 · 핵심 지지/저항 돌파 · 대칭 상승/하락폭 (Measured Move) 분석
+   */
+  function analyzePriceAction(rows, ind) {
+    const empty = {
+      candles: [], chartPatterns: [],
+      support1: 0, resist1: 0, srStatus: "데이터 부족",
+      measuredMove: null
+    };
+    const n = rows ? rows.length : 0;
+    if (!rows || n < 20) return empty;
+    const i = n - 1;
+    const last = rows[i], prev = rows[i - 1], prev2 = rows[Math.max(0, i - 2)];
+    const cur = last.close;
+    const vr = (ind && ind.volRatio20 && ind.volRatio20[i]) || 1;
+    const ma20 = (ind && ind.ma20 && ind.ma20[i]) || cur;
+
+    // 1) 캔들 모양 자동 인식 (최근 봉 기준)
+    const candles = [];
+    const range = Math.max(1e-6, last.high - last.low);
+    const body = Math.abs(last.close - last.open);
+    const bodyPct = body / range;
+    const upperWick = last.high - Math.max(last.open, last.close);
+    const lowerWick = Math.min(last.open, last.close) - last.low;
+    const isBull = last.close > last.open;
+    const isBear = last.close < last.open;
+    const dayRet = prev.close > 0 ? ((last.close / prev.close) - 1) * 100 : 0;
+
+    if (bodyPct <= 0.12 && range / cur >= 0.012) {
+      candles.push({ name: "십자 도지 (변곡 경계)", bias: "NEUTRAL" });
+    }
+    if (lowerWick >= Math.max(body * 2.0, range * 0.55) && upperWick <= range * 0.22) {
+      candles.push({ name: cur <= ma20 * 1.03 ? "망치형 (저점 반등 신호)" : "교수형 (고점 경계)", bias: cur <= ma20 * 1.03 ? "BULL" : "BEAR" });
+    }
+    if (upperWick >= Math.max(body * 2.0, range * 0.55) && lowerWick <= range * 0.22) {
+      candles.push({ name: cur >= ma20 * 1.02 ? "유성형 (고점 윗꼬리 매물)" : "역망치형 (반등 시도)", bias: cur >= ma20 * 1.02 ? "BEAR" : "BULL" });
+    }
+    if (isBull && dayRet >= 4.5 && bodyPct >= 0.65 && (last.close - last.low) / range >= 0.80) {
+      candles.push({ name: `장대양봉 (+${dayRet.toFixed(1)}% · 강한 매수)`, bias: "BULL" });
+    } else if (isBear && dayRet <= -4.5 && bodyPct >= 0.65 && (last.close - last.low) / range <= 0.20) {
+      candles.push({ name: `장대음봉 (${dayRet.toFixed(1)}% · 강한 매도)`, bias: "BEAR" });
+    }
+    // 장악형 (Engulfing)
+    const prevBull = prev.close > prev.open, prevBear = prev.close < prev.open;
+    if (prevBear && isBull && last.open <= prev.close * 1.005 && last.close >= prev.open && body > Math.abs(prev.close - prev.open) * 1.05) {
+      candles.push({ name: `강세 장악형${vr >= 1.3 ? " (거래량 동반)" : ""}`, bias: "BULL" });
+    } else if (prevBull && isBear && last.open >= prev.close * 0.995 && last.close <= prev.open && body > Math.abs(prev.close - prev.open) * 1.05) {
+      candles.push({ name: "약세 장악형 (하락 반전 주의)", bias: "BEAR" });
+    }
+    // 샛별형 (Morning Star) / 저녁별형 (Evening Star)
+    if (n >= 3) {
+      const p2Ret = prev2.open > 0 ? ((prev2.close / prev2.open) - 1) * 100 : 0;
+      const p1BodyPct = prev.high > prev.low ? Math.abs(prev.close - prev.open) / (prev.high - prev.low) : 0.5;
+      if (p2Ret <= -2.5 && p1BodyPct <= 0.35 && isBull && last.close >= (prev2.open + prev2.close) / 2) {
+        candles.push({ name: "샛별형 (3봉 상승 반전)", bias: "BULL" });
+      } else if (p2Ret >= 2.5 && p1BodyPct <= 0.35 && isBear && last.close <= (prev2.open + prev2.close) / 2) {
+        candles.push({ name: "저녁별형 (3봉 하락 반전)", bias: "BEAR" });
+      }
+    }
+
+    // 2) 스윙 피벗(ZigZag) 추출 (최근 85봉) — 지지·저항 & 차트 패턴 & 대칭폭 공통 기반
+    const look = Math.min(85, n - 5);
+    const sStart = Math.max(2, n - look);
+    const pivH = [], pivL = [];
+    for (let k = sStart; k < n - 2; k++) {
+      if (rows[k].high >= rows[k - 1].high && rows[k].high >= rows[k - 2].high &&
+          rows[k].high >= rows[k + 1].high && rows[k].high >= rows[k + 2].high) {
+        pivH.push({ idx: k, price: rows[k].high });
+      }
+      if (rows[k].low <= rows[k - 1].low && rows[k].low <= rows[k - 2].low &&
+          rows[k].low <= rows[k + 1].low && rows[k].low <= rows[k + 2].low) {
+        pivL.push({ idx: k, price: rows[k].low });
+      }
+    }
+
+    // 3) 핵심 지지선 · 저항선 클러스터링 (±2.2% 내 터치 횟수 기반)
+    const clusterLevels = (pts) => {
+      const clusters = [];
+      for (const p of pts) {
+        const match = clusters.find((c) => Math.abs(c.price - p.price) / c.price <= 0.022);
+        if (match) {
+          match.price = (match.price * match.touches + p.price) / (match.touches + 1);
+          match.touches++;
+          if (p.idx > match.lastIdx) match.lastIdx = p.idx;
+        } else {
+          clusters.push({ price: p.price, touches: 1, lastIdx: p.idx });
+        }
+      }
+      return clusters.sort((a, b) => (b.touches - a.touches) || (b.lastIdx - a.lastIdx));
+    };
+
+    const resClusters = clusterLevels(pivH);
+    const supClusters = clusterLevels(pivL);
+    let resist1 = 0, support1 = 0;
+    const aboveRes = resClusters.filter((c) => c.price >= cur * 0.99);
+    const belowSup = supClusters.filter((c) => c.price <= cur * 1.01);
+    if (aboveRes.length) resist1 = roundKrxPrice(aboveRes.sort((a, b) => a.price - b.price)[0].price);
+    else if (resClusters.length) resist1 = roundKrxPrice(resClusters[0].price);
+    if (belowSup.length) support1 = roundKrxPrice(belowSup.sort((a, b) => b.price - a.price)[0].price);
+    else if (supClusters.length) support1 = roundKrxPrice(supClusters[0].price);
+
+    // fallback: 최근 20일 고점/저점
+    let hi20 = -Infinity, lo20 = Infinity;
+    for (let k = Math.max(0, n - 21); k < n - 1; k++) {
+      if (rows[k].high > hi20) hi20 = rows[k].high;
+      if (rows[k].low < lo20) lo20 = rows[k].low;
+    }
+    if (!resist1 && isFinite(hi20)) resist1 = roundKrxPrice(hi20);
+    if (!support1 && isFinite(lo20)) support1 = roundKrxPrice(lo20);
+
+    let srStatus = "지지~저항 박스권 내부";
+    let srBias = "NEUTRAL";
+    if (resist1 > 0 && cur > resist1 * 1.002 && prev.close <= resist1 * 1.01) {
+      srStatus = `🔥 핵심 저항선(${resist1.toLocaleString()}원) 돌파!`;
+      srBias = "BULL";
+    } else if (support1 > 0 && cur < support1 * 0.992 && prev.close >= support1 * 0.985) {
+      srStatus = `🚨 핵심 지지선(${support1.toLocaleString()}원) 이탈 주의!`;
+      srBias = "BEAR";
+    } else if (support1 > 0 && Math.abs(cur - support1) / support1 <= 0.025 && isBull) {
+      srStatus = `🛡️ 핵심 지지선(${support1.toLocaleString()}원) 지지 반등`;
+      srBias = "BULL";
+    } else if (resist1 > 0 && Math.abs(resist1 - cur) / cur <= 0.025) {
+      srStatus = `⚡ 핵심 저항선(${resist1.toLocaleString()}원) 돌파 임박`;
+      srBias = "BULL";
+    }
+
+    // 4) 클래식 차트 패턴 탐지 (이중바닥 W / 이중천장 M / 삼각수렴 / 박스권)
+    const chartPatterns = [];
+    if (pivL.length >= 2) {
+      const l1 = pivL[pivL.length - 2], l2 = pivL[pivL.length - 1];
+      if (l2.idx - l1.idx >= 6 && Math.abs(l1.price - l2.price) / l1.price <= 0.038) {
+        let neck = 0;
+        for (let k = l1.idx; k <= l2.idx; k++) if (rows[k].high > neck) neck = rows[k].high;
+        if (neck > Math.max(l1.price, l2.price) * 1.05 && cur >= Math.min(l1.price, l2.price)) {
+          const broken = cur > neck;
+          chartPatterns.push({
+            name: broken ? "이중바닥(W) 넥라인 돌파" : "이중바닥(W) 형성 중",
+            bias: "BULL",
+            neckline: roundKrxPrice(neck),
+            height: neck - Math.min(l1.price, l2.price)
+          });
+        }
+      }
+    }
+    if (pivH.length >= 2) {
+      const h1 = pivH[pivH.length - 2], h2 = pivH[pivH.length - 1];
+      if (h2.idx - h1.idx >= 6 && Math.abs(h1.price - h2.price) / h1.price <= 0.038) {
+        let neck = Infinity;
+        for (let k = h1.idx; k <= h2.idx; k++) if (rows[k].low < neck) neck = rows[k].low;
+        if (isFinite(neck) && Math.min(h1.price, h2.price) > neck * 1.05) {
+          const broken = cur < neck;
+          chartPatterns.push({
+            name: broken ? "이중천장(M) 넥라인 이탈" : "이중천장(M) 고점 저항 주의",
+            bias: "BEAR",
+            neckline: roundKrxPrice(neck),
+            height: Math.max(h1.price, h2.price) - neck
+          });
+        }
+      }
+    }
+    if (pivH.length >= 2 && pivL.length >= 2) {
+      const h1 = pivH[pivH.length - 2], h2 = pivH[pivH.length - 1];
+      const l1 = pivL[pivL.length - 2], l2 = pivL[pivL.length - 1];
+      const higherLows = l2.price > l1.price * 1.015;
+      const lowerHighs = h2.price < h1.price * 0.985;
+      const flatHighs = Math.abs(h2.price - h1.price) / h1.price <= 0.025;
+      if (higherLows && flatHighs) {
+        chartPatterns.push({ name: "상승 삼각수렴 (저점↑ · 저항 수평)", bias: "BULL" });
+      } else if (higherLows && lowerHighs) {
+        chartPatterns.push({ name: "대칭 삼각수렴 (방향성 돌파 임박)", bias: "NEUTRAL" });
+      }
+    }
+    // 박스권 체크 (최근 25일 고저폭 <= 15%)
+    let bHi = -Infinity, bLo = Infinity;
+    for (let k = Math.max(0, n - 25); k < n; k++) {
+      if (rows[k].high > bHi) bHi = rows[k].high;
+      if (rows[k].low < bLo) bLo = rows[k].low;
+    }
+    const boxPct = bLo > 0 ? ((bHi - bLo) / bLo) * 100 : 99;
+    if (boxPct <= 15 && !chartPatterns.length) {
+      chartPatterns.push({ name: `박스권 횡보 (진폭 ${boxPct.toFixed(1)}%)`, bias: "NEUTRAL" });
+    }
+
+    // 5) 대칭 하락폭 · 대칭 상승폭 측정 (Measured Move · 1:1 파동 대칭 투사)
+    const swingHi = Math.max(resist1 || 0, isFinite(hi20) ? hi20 : cur);
+    const swingLo = Math.min(support1 || cur, isFinite(lo20) ? lo20 : cur);
+    const waveHeight = Math.max(cur * 0.04, swingHi - swingLo);
+    const wavePct = swingHi > 0 ? Math.round((waveHeight / swingHi) * 1000) / 10 : 0;
+
+    // 1:1 대칭 상승 목표가 (저항/넥라인 돌파 시 직전 파동폭만큼 상승)
+    const symUpTarget = roundKrxPrice(swingHi + waveHeight);
+    const symUpPct = cur > 0 ? Math.round(((symUpTarget / cur) - 1) * 1000) / 10 : 0;
+
+    // 1:1 대칭 하락 목표가 (지지/넥라인 이탈 시 직전 파동폭만큼 대칭 하락)
+    const symDownRaw = Math.max(cur * 0.5, swingLo - waveHeight);
+    const symDownTarget = roundKrxPrice(symDownRaw);
+    const symDownPct = cur > 0 ? Math.round(((symDownTarget / cur) - 1) * 1000) / 10 : 0;
+
+    const measuredMove = {
+      swingHi: roundKrxPrice(swingHi),
+      swingLo: roundKrxPrice(swingLo),
+      waveHeight: roundKrxPrice(waveHeight),
+      wavePct,
+      symUpTarget, symUpPct,
+      symDownTarget, symDownPct
+    };
+
+    return {
+      candles,
+      chartPatterns,
+      support1,
+      resist1,
+      srStatus,
+      srBias,
+      measuredMove
+    };
+  }
+
   function analyzeStock(meta, rows, rsRating = 50, supply = null, fundamental = null, extraCtx = null) {
     const ind = computeIndicators(rows);
     const n = rows.length;
@@ -1334,6 +1552,8 @@
     const target2 = roundKrxPrice(entry + 3 * risk);
     const trailingStop = roundKrxPrice(Math.max(ma10 * 0.99, close - 2 * atr));
 
+    const priceAction = analyzePriceAction(rows, ind);
+
     return {
       meta: m, rows, ind,
       totalScore, grade,
@@ -1348,7 +1568,7 @@
       isPocketPivot, isHighTightFlag, htfRallyPct,
       isObvBreakout, isRsiBullDiv, dcr, disp20,
       weeklyBull, weekly, leadingSector, instMcapPct,
-      mineRisks, isMineFree,
+      mineRisks, isMineFree, priceAction,
       stage, stageLabel, rsRating, dist52wHigh: distHigh, dist52wLow: distLow,
       adr20, isEp, epDetail, maAlignedShort, aboveCloud, isBbSqueeze, bbBreakout,
       rsi14, macdBull, volRatio20: volR, tradingValueEok: Math.round(tvalEok * 10) / 10,
@@ -2432,6 +2652,21 @@
     if (marketRegime && marketRegime.signal === "GREEN") score += 2.5;
     else if (marketRegime && marketRegime.signal === "RED") { score -= 5; bearFactors.push("시장 지수 약세장(RED) — 하방 압력 주의"); }
 
+    // [E] 캔들 모양 · 클래식 차트 패턴 · 지지/저항 돌파 반영 (±8)
+    const pa = analysis.priceAction;
+    if (pa) {
+      for (const c of (pa.candles || [])) {
+        if (c.bias === "BULL") { score += 3; bullFactors.push(`캔들 신호: ${c.name}`); }
+        else if (c.bias === "BEAR") { score -= 3.5; bearFactors.push(`캔들 경고: ${c.name}`); }
+      }
+      for (const cp of (pa.chartPatterns || [])) {
+        if (cp.bias === "BULL") { score += 4; bullFactors.push(`차트 패턴: ${cp.name}`); }
+        else if (cp.bias === "BEAR") { score -= 4.5; bearFactors.push(`차트 패턴: ${cp.name}`); }
+      }
+      if (pa.srBias === "BULL") { score += 3; bullFactors.push(pa.srStatus); }
+      else if (pa.srBias === "BEAR") { score -= 4; bearFactors.push(pa.srStatus); }
+    }
+
     const upProb = Math.max(15, Math.min(85, Math.round(score)));
     const downProb = 100 - upProb;
 
@@ -2488,6 +2723,7 @@
     fetchSectorStocks,
     fetchConsensusAndResearch,
     buildHoldingAdvisor,
+    analyzePriceAction,
     computeChartProbability,
     buildMarketFilterMap,
     runSwingBacktest,
