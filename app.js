@@ -1887,6 +1887,62 @@
   // ------------------------------------------------------------------
   // 상세 진단 · 백테스트 · 종목별 뉴스 · 차트
   // ------------------------------------------------------------------
+  function renderDetailProbability(a, bt) {
+    const card = document.getElementById("dProbCard");
+    if (!card || !a || !a.rows || !a.ind) return;
+    const p = window.SwingEngine.computeChartProbability(a, bt, state.marketRegime);
+    const sc = p.scenarios;
+    const evCls = p.expectedValuePct >= 0 ? "up" : "down";
+    const histTxt = p.histWin10 !== null
+      ? `유사 차트 ${p.simTotal}회 중 10일 후 상승 <b>${p.histWin10}%</b> (평균 ${p.histAvg10 >= 0 ? "+" : ""}${p.histAvg10}%)`
+      : "유사 차트 표본 부족";
+
+    card.innerHTML = `
+      <div class="card-title">
+        <span>🎲 차트매매 상승 · 하락 확률 &amp; 향후 전망</span>
+        <div class="row" style="gap:4px;">
+          <span class="idx-badge ${p.stanceTone}" style="margin:0;">${p.stance}</span>
+          <button class="help-btn" id="btnHelpProb">?</button>
+        </div>
+      </div>
+      <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:800; margin-bottom:5px;">
+        <span class="up">📈 상승 확률 ${p.upProb}%</span>
+        <span class="down">📉 하락 확률 ${p.downProb}%</span>
+      </div>
+      <div style="display:flex; height:12px; border-radius:7px; overflow:hidden; background:#EEF2F7; margin-bottom:8px;">
+        <div style="width:${p.upProb}%; background:linear-gradient(90deg,#FB7185,#E11D48);"></div>
+        <div style="width:${p.downProb}%; background:linear-gradient(90deg,#60A5FA,#2563EB);"></div>
+      </div>
+      <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px; font-size:11.5px; color:#334155; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:6px 9px; margin-bottom:9px;">
+        <span>📐 매매 기대값(EV): <b class="${evCls}">${p.expectedValuePct >= 0 ? "+" : ""}${p.expectedValuePct}%</b></span>
+        <span>📊 ${histTxt}</span>
+      </div>
+      <div class="scen-grid" style="margin-bottom:8px;">
+        <div class="scen-box" style="border-color:#FECACA; background:#FFF1F2;">
+          <div class="lbl" style="color:#E11D48;">📈 상승 전망</div>
+          <div class="val" style="color:#E11D48;">${sc.bullTarget.toLocaleString()}</div>
+          <div class="sub">+${sc.bullPct}% (돌파·ATR)</div>
+        </div>
+        <div class="scen-box" style="border-color:#FDE68A; background:#FFFBEB;">
+          <div class="lbl" style="color:#B45309;">↔️ 횡보 지지~저항</div>
+          <div class="val" style="color:#92400E; font-size:11.5px;">${sc.baseLow.toLocaleString()}<br>~${sc.baseHigh.toLocaleString()}</div>
+          <div class="sub">20일선·구름대</div>
+        </div>
+        <div class="scen-box" style="border-color:#BFDBFE; background:#EFF6FF;">
+          <div class="lbl" style="color:#1D4ED8;">📉 하락 방어선</div>
+          <div class="val" style="color:#1D4ED8;">${sc.bearTarget.toLocaleString()}</div>
+          <div class="sub">${sc.bearPct}% (손절·60일선)</div>
+        </div>
+      </div>
+      <div style="font-size:11.5px; line-height:1.6;">
+        ${p.bullFactors.length ? `<div style="color:#047857; font-weight:600; margin-bottom:4px;">${p.bullFactors.map((x) => `▲ ${x}`).join("<br>")}</div>` : ""}
+        ${p.bearFactors.length ? `<div style="color:#1D4ED8; font-weight:600;">${p.bearFactors.map((x) => `▼ ${x}`).join("<br>")}</div>` : ""}
+      </div>
+    `;
+    const hb = document.getElementById("btnHelpProb");
+    if (hb) hb.addEventListener("click", () => openGuideModal("chart_prob"));
+  }
+
   function renderDetailBacktest(a) {
     if (!a || !a.rows || !a.ind) return;
     const feeEl = document.getElementById("chkBtFee");
@@ -1899,6 +1955,7 @@
     const mktMap = state.marketFilterMaps ? (state.marketFilterMaps[mktKey] || state.marketFilterMaps.KOSPI) : null;
     const bt = window.SwingEngine.runSwingBacktest(a.rows, a.ind, { mode: state.btMode, feePct, entryTiming, useMarketFilter, marketFilterMap: mktMap });
     a._btTrades = bt.trades;
+    renderDetailProbability(a, bt);
     const cumCls = bt.cumReturnPct >= 0 ? "up" : "down";
     const pfClr = bt.profitFactor >= 1.5 ? "#059669" : bt.profitFactor >= 1.0 ? "#2563EB" : "#DC2626";
     document.getElementById("dBtStats").innerHTML = `

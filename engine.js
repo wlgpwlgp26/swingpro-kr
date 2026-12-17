@@ -2323,6 +2323,151 @@
     };
   }
 
+  /**
+   * 차트매매 관점 상승·하락 확률 & 향후 5~20거래일 전망 분석
+   * - ① 1년 백테스트 승률/PF + 과거 유사 차트 구간 10일 후 실제 상승비율
+   * - ② 추세 구조 (와인스타인·미너비니·주봉 MTF·일목구름)
+   * - ③ 차트 패턴 & 매물/윗꼬리/과열 필터
+   * - ④ RS 주도력 · 시총대비 수급 · 시장 신호등 레짐
+   * - ⑤ 손익비 기반 기대값(EV) & 3단(강세/중립/하락) 주가 전망 시나리오
+   */
+  function computeChartProbability(analysis, bt, marketRegime = null) {
+    const rows = analysis.rows || [];
+    const ind = analysis.ind || {};
+    const n = rows.length;
+    const i = Math.max(0, n - 1);
+    const cur = analysis.meta.closePrice || (n ? rows[i].close : 0);
+    const ma20 = (ind.ma20 && ind.ma20[i]) || cur;
+    const ma60 = (ind.ma60 && ind.ma60[i]) || ma20;
+    const atr = (ind.atr14 && ind.atr14[i]) || cur * 0.03;
+    const bbUp = (ind.bbUpper && ind.bbUpper[i]) || cur * 1.08;
+    const cloudTop = (ind.cloudTop && ind.cloudTop[i]) || ma60;
+    const cloudBot = (ind.spanA && ind.spanB && ind.spanA[i] != null && ind.spanB[i] != null)
+      ? Math.min(ind.spanA[i], ind.spanB[i]) : ma60 * 0.96;
+
+    // 1) 과거 유사 차트 구간 10거래일 후 실제 상승 비율 계산 (실증 통계)
+    let simTotal = 0, simUp10 = 0, simSum10 = 0;
+    const curAbove20 = cur >= ma20;
+    const curRsi = analysis.rsi14 ?? 50;
+    if (n >= 40) {
+      const sIdx = Math.max(20, n - 240);
+      for (let k = sIdx; k < n - 10; k++) {
+        const m20k = ind.ma20 && ind.ma20[k];
+        const rsik = ind.rsi14 && ind.rsi14[k];
+        if (!m20k || rsik == null) continue;
+        const aboveK = rows[k].close >= m20k;
+        if (aboveK === curAbove20 && Math.abs(rsik - curRsi) <= 10) {
+          simTotal++;
+          const fwdRet = ((rows[k + 10].close / rows[k].close) - 1) * 100;
+          if (fwdRet > 0) simUp10++;
+          simSum10 += fwdRet;
+        }
+      }
+    }
+    const histWin10 = simTotal >= 5 ? Math.round((simUp10 / simTotal) * 100) : null;
+    const histAvg10 = simTotal >= 5 ? Math.round((simSum10 / simTotal) * 10) / 10 : null;
+
+    // 2) 50% 기준선에서 차트·백테스트·수급·레짐 가중 점수 누적
+    let score = 50;
+    const bullFactors = [];
+    const bearFactors = [];
+
+    // [A] 추세 구조 (±15)
+    if (analysis.stage === 2) { score += 6; bullFactors.push("와인스타인 2단계 상승 추세 (150일선 위 우상향)"); }
+    else if (analysis.stage === 4) { score -= 9; bearFactors.push("와인스타인 4단계 하락 추세 (150일선 하회)"); }
+    if (analysis.weeklyBull) { score += 4; bullFactors.push("주봉-일봉 MTF 정배열 일치"); }
+    else { score -= 2.5; bearFactors.push("주봉 추세 중립 또는 조정 구간"); }
+    if (analysis.maAlignedShort) score += 3;
+    else if (cur < ma20) { score -= 4; bearFactors.push("단기 생명선(20일선) 이탈 상태"); }
+    if (analysis.aboveCloud) score += 2.5;
+    else { score -= 2.5; bearFactors.push("일목 구름대 하단/내부 매물 저항"); }
+
+    // [B] 차트 패턴 & 과열/윗꼬리 필터 (±15)
+    const activePatterns = [];
+    if (analysis.isVcp) { score += 5; activePatterns.push("VCP 수축"); }
+    if (analysis.isPocketPivot) { score += 5; activePatterns.push("포켓피벗"); }
+    if (analysis.isHighTightFlag) { score += 4.5; activePatterns.push("HTF 깃발"); }
+    if (analysis.isBreakout) { score += 4; activePatterns.push("20일 돌파"); }
+    if (analysis.isPullback) { score += 4; activePatterns.push("눌림목 지지"); }
+    if (analysis.isEp) { score += 4; activePatterns.push("EP 급등"); }
+    if (activePatterns.length) bullFactors.push(`유효 진입 패턴 포착 (${activePatterns.slice(0, 3).join(" · ")})`);
+    if (analysis.isObvBreakout) { score += 2.5; bullFactors.push("OBV 20일 선행 신고가 (거래량 매집)"); }
+    if (analysis.isRsiBullDiv) { score += 3; bullFactors.push("RSI 상승 다이버전스 반전 신호"); }
+
+    const dcr = analysis.dcr ?? 0.5;
+    const disp20 = analysis.disp20 ?? 0;
+    if (dcr < 0.45) { score -= 4.5; bearFactors.push(`당일 윗꼬리 매물 출회 (종가강도 ${Math.round(dcr * 100)}%)`); }
+    if (curRsi >= 75) { score -= 5.5; bearFactors.push(`RSI ${curRsi} 단기 과매수 (차익 매물 주의)`); }
+    if (disp20 >= 18) { score -= 4.5; bearFactors.push(`20일선 이격 +${disp20}% 과열 (눌림 리스크)`); }
+
+    // [C] 백테스트 & 과거 유사구간 실증 (±12)
+    if (bt && bt.totalTrades >= 2) {
+      const conf = Math.min(1, bt.totalTrades / 5);
+      if (bt.winRate >= 55 && bt.profitFactor >= 1.3) {
+        score += 6 * conf;
+        bullFactors.push(`1년 백테스트 우수 (승률 ${bt.winRate}% · PF ${bt.profitFactor} · ${bt.cumReturnPct >= 0 ? "+" : ""}${bt.cumReturnPct}%)`);
+      } else if (bt.winRate < 40 || bt.profitFactor < 0.9) {
+        score -= 6 * conf;
+        bearFactors.push(`1년 백테스트 부진 (승률 ${bt.winRate}% · PF ${bt.profitFactor} · 전략 궁합 낮음)`);
+      }
+    }
+    if (histWin10 !== null) {
+      if (histWin10 >= 60) {
+        score += 4;
+        bullFactors.push(`과거 유사 차트 구간 10일 후 상승확률 ${histWin10}% (평균 ${histAvg10 >= 0 ? "+" : ""}${histAvg10}%)`);
+      } else if (histWin10 <= 42) {
+        score -= 4;
+        bearFactors.push(`과거 유사 차트 구간 10일 후 상승확률 ${histWin10}%로 열세`);
+      }
+    }
+
+    // [D] RS 주도력 · 수급 · 재무지뢰 · 시장 레짐 (±10)
+    if (analysis.rsRating >= 80) { score += 3.5; bullFactors.push(`오닐 RS ${analysis.rsRating} 상위 주도주`); }
+    else if (analysis.rsRating < 40) { score -= 3.5; bearFactors.push(`오닐 RS ${analysis.rsRating} 시장 대비 소외`); }
+    if (analysis.instMcapPct !== null && analysis.instMcapPct !== undefined) {
+      if (analysis.instMcapPct >= 0.3) { score += 3; bullFactors.push(`시총대비 5일 외인·기관 순매수 +${analysis.instMcapPct.toFixed(2)}%`); }
+      else if (analysis.instMcapPct <= -0.3) { score -= 3; bearFactors.push(`시총대비 5일 외인·기관 순매도 ${analysis.instMcapPct.toFixed(2)}%`); }
+    }
+    if (analysis.isMineFree === false) { score -= 4; bearFactors.push(`재무 지뢰 주의 (${(analysis.mineRisks || []).join(", ")})`); }
+    if (marketRegime && marketRegime.signal === "GREEN") score += 2.5;
+    else if (marketRegime && marketRegime.signal === "RED") { score -= 5; bearFactors.push("시장 지수 약세장(RED) — 하방 압력 주의"); }
+
+    const upProb = Math.max(15, Math.min(85, Math.round(score)));
+    const downProb = 100 - upProb;
+
+    // 3) 손익비 기대값(EV) 계산
+    const tp = analysis.tradePlan || { riskPct: 5, target1Pct: 10 };
+    const expectedValuePct = Math.round((((upProb / 100) * tp.target1Pct) - ((downProb / 100) * tp.riskPct)) * 100) / 100;
+
+    // 4) 향후 5~20거래일 차트매매 3단 전망 시나리오
+    let hi20 = cur, lo20 = cur;
+    for (let k = Math.max(0, n - 20); k < n; k++) {
+      if (rows[k].high > hi20) hi20 = rows[k].high;
+      if (rows[k].low < lo20) lo20 = rows[k].low;
+    }
+    const bullTarget = roundKrxPrice(Math.min(cur * 1.30, Math.max(tp.target1, hi20 + 1.5 * atr, bbUp * 1.02)));
+    const bullPct = cur > 0 ? Math.round(((bullTarget / cur) - 1) * 1000) / 10 : 0;
+    const baseLow = roundKrxPrice(Math.max(cur * 0.90, Math.min(cur * 0.985, ma20, cloudTop)));
+    const baseHigh = roundKrxPrice(Math.max(cur * 1.03, hi20, bbUp));
+    const bearTarget = roundKrxPrice(Math.max(cur * 0.78, Math.min(tp.stopLoss, ma60, cloudBot, cur - 2.0 * atr)));
+    const bearPct = cur > 0 ? Math.round(((bearTarget / cur) - 1) * 1000) / 10 : 0;
+
+    let stance = "중립 관망 · 타점 대기", stanceTone = "YELLOW";
+    if (upProb >= 65 && expectedValuePct > 1.5) { stance = "상승 우위 · 분할 진입 적합"; stanceTone = "GREEN"; }
+    else if (upProb >= 56 && expectedValuePct > 0.5) { stance = "완만한 상승 우위 · 눌림/돌파 선별"; stanceTone = "GREEN"; }
+    else if (upProb <= 42 || expectedValuePct < 0) { stance = "하락 리스크 우위 · 진입 보류"; stanceTone = "RED"; }
+
+    return {
+      upProb, downProb,
+      expectedValuePct,
+      stance, stanceTone,
+      histWin10, histAvg10, simTotal,
+      scenarios: { bullTarget, bullPct, baseLow, baseHigh, bearTarget, bearPct },
+      bullFactors: bullFactors.slice(0, 4),
+      bearFactors: bearFactors.slice(0, 4)
+    };
+  }
+
   window.SwingEngine = {
     clearCache,
     fetchStockUniverse,
@@ -2343,6 +2488,7 @@
     fetchSectorStocks,
     fetchConsensusAndResearch,
     buildHoldingAdvisor,
+    computeChartProbability,
     buildMarketFilterMap,
     runSwingBacktest,
     runPortfolioBacktest,
