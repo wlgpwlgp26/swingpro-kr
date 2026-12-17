@@ -40,6 +40,7 @@
     leadingSectorMap: new Map(),
     marketRegime: { signal: "YELLOW", label: "선별 대응장", mult: 0.65 },
     marketFilterMaps: { KOSPI: new Map(), KOSDAQ: new Map() },
+    kospiRows: [],
     currentSecTab: "industry",
     currentNewsCat: "mainnews",
     btMode: "TRAIL",
@@ -215,6 +216,60 @@
     window.location.replace(`${base}?v=${Date.now()}`);
   });
 
+  // 💾 데이터 백업 / 📂 복원 / 🩺 API 상태 진단
+  document.getElementById("btnBackupData").addEventListener("click", () => {
+    const payload = JSON.stringify({
+      app: "swingpro-kr",
+      exportedAt: new Date().toISOString(),
+      watchlist: state.watchlist,
+      holdings: state.holdings,
+      journal: state.journal,
+      prefs: state.prefs
+    });
+    if (window.AndroidBridge && window.AndroidBridge.shareText) {
+      window.AndroidBridge.shareText("집사러가자 데이터 백업", payload);
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(payload).then(() => alert("백업 JSON이 클립보드에 복사되었습니다! 메모장이나 카톡 나에게 보내기에 보관하세요."));
+    } else {
+      prompt("아래 백업 텍스트를 복사해 보관하세요:", payload);
+    }
+  });
+
+  document.getElementById("btnRestoreData").addEventListener("click", () => {
+    document.getElementById("modalTitle").textContent = "📂 데이터 복원 (백업 JSON 붙여넣기)";
+    document.getElementById("modalBody").innerHTML = `
+      <p class="g-meta">이전에 [💾 데이터 백업]으로 복사해 둔 JSON 텍스트를 아래에 붙여넣고 복원 버튼을 누르세요.</p>
+      <textarea id="txtRestoreJson" rows="6" style="width:100%; border:1px solid #CBD5E1; border-radius:8px; padding:8px; font-size:11.5px; box-sizing:border-box;" placeholder='{"app":"swingpro-kr",...}'></textarea>
+      <button class="btn btn-primary btn-full" id="btnConfirmRestore" style="margin-top:8px;">✅ 복원 실행하기</button>
+    `;
+    document.getElementById("guideModal").classList.add("open");
+    document.getElementById("btnConfirmRestore").addEventListener("click", () => {
+      try {
+        const obj = JSON.parse(document.getElementById("txtRestoreJson").value.trim());
+        if (!obj || typeof obj !== "object") throw new Error("유효한 JSON이 아닙니다.");
+        if (Array.isArray(obj.watchlist)) { state.watchlist = obj.watchlist; lsSave(LS_KEYS.WATCH, state.watchlist); }
+        if (Array.isArray(obj.holdings)) { state.holdings = obj.holdings; lsSave(LS_KEYS.HOLD, state.holdings); }
+        if (Array.isArray(obj.journal)) { state.journal = obj.journal; lsSave(LS_KEYS.JOURNAL, state.journal); }
+        if (obj.prefs && typeof obj.prefs === "object") { state.prefs = { ...state.prefs, ...obj.prefs }; lsSave(LS_KEYS.PREFS, state.prefs); restorePrefs(); }
+        renderWatchAndHoldings();
+        document.getElementById("guideModal").classList.remove("open");
+        alert(`복원 완료! (보유 ${state.holdings.length} / 관심 ${state.watchlist.length} / 일지 ${state.journal.length}건)`);
+      } catch (e) {
+        alert("복원 실패: 올바른 백업 JSON 형식이 아닙니다. (" + e.message + ")");
+      }
+    });
+  });
+
+  document.getElementById("btnApiDiag").addEventListener("click", async () => {
+    const box = document.getElementById("apiDiagResult");
+    box.style.display = "block";
+    box.innerHTML = "🩺 4대 핵심 API 응답 속도 점검 중...";
+    const res = await window.SwingEngine.runApiDiagnostics();
+    box.innerHTML = res.map((r) =>
+      `${r.ok ? "✅" : "❌"} <b>${r.name}</b>: ${r.ok ? `정상 (${r.ms}ms)` : `오류 (${r.err || "응답없음"})`}`
+    ).join("<br>");
+  });
+
   // ------------------------------------------------------------------
   // 지수 · 선물 신호등 (1줄 3열) + 터치 시 수급 팝업
   // ------------------------------------------------------------------
@@ -243,6 +298,7 @@
       const sigKp = window.SwingEngine.analyzeMarketIndex("KOSPI", rowsKp);
       const sigKq = window.SwingEngine.analyzeMarketIndex("KOSDAQ", rowsKq);
       const sigFut = window.SwingEngine.analyzeMarketIndex("코스피200 선물", rowsFut);
+      state.kospiRows = rowsKp || [];
       state.marketFilterMaps = {
         KOSPI: window.SwingEngine.buildMarketFilterMap(rowsKp),
         KOSDAQ: window.SwingEngine.buildMarketFilterMap(rowsKq)
@@ -1410,24 +1466,60 @@
     });
   });
 
-  // 📊 멀티종목 포트폴리오 1년 백테스트 모달
-  document.getElementById("btnPortBt").addEventListener("click", () => {
-    const candidates = (state.filtered.length ? state.filtered : state.allResults).filter((r) => r.rows && r.rows.length >= 70 && r.ind);
-    if (!candidates.length) {
+  // 📊 멀티종목 포트폴리오 1년 백테스트 모달 (시총상위 고정풀 vs 필터풀 + 수익곡선 vs KOSPI + 전/후반기 검증)
+  function buildEquitySvg(curve) {
+    if (!curve || curve.length < 2) return "";
+    const W = 310, H = 108, pL = 34, pR = 8, pT = 10, pB = 18;
+    const vals = [];
+    for (const c of curve) { vals.push(c.eqPct, c.benchPct); }
+    let mn = Math.min(0, ...vals), mx = Math.max(5, ...vals);
+    if (mx - mn < 5) { mx += 3; mn -= 2; }
+    const xOf = (idx) => pL + (idx / (curve.length - 1)) * (W - pL - pR);
+    const yOf = (v) => pT + (1 - (v - mn) / (mx - mn)) * (H - pT - pB);
+    const eqPts = curve.map((c, i) => `${xOf(i).toFixed(1)},${yOf(c.eqPct).toFixed(1)}`).join(" ");
+    const bnPts = curve.map((c, i) => `${xOf(i).toFixed(1)},${yOf(c.benchPct).toFixed(1)}`).join(" ");
+    const y0 = yOf(0).toFixed(1);
+    const lastEq = curve[curve.length - 1].eqPct;
+    const eqClr = lastEq >= 0 ? "#2563EB" : "#E11D48";
+    return `
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; margin-bottom:8px;">
+        <line x1="${pL}" y1="${y0}" x2="${W - pR}" y2="${y0}" stroke="#CBD5E1" stroke-dasharray="3,2" stroke-width="1"/>
+        <text x="${pL - 3}" y="${pT + 7}" font-size="8.5" fill="#64748B" text-anchor="end">${mx.toFixed(0)}%</text>
+        <text x="${pL - 3}" y="${y0}" font-size="8.5" fill="#64748B" text-anchor="end">0%</text>
+        <text x="${pL - 3}" y="${H - pB}" font-size="8.5" fill="#64748B" text-anchor="end">${mn.toFixed(0)}%</text>
+        <polyline fill="none" stroke="#94A3B8" stroke-width="1.4" stroke-dasharray="4,2" points="${bnPts}"/>
+        <polyline fill="none" stroke="${eqClr}" stroke-width="2" points="${eqPts}"/>
+        <text x="${pL + 4}" y="${H - 4}" font-size="8.5" fill="${eqClr}" font-weight="700">━ 내 전략 (${lastEq >= 0 ? "+" : ""}${lastEq}%)</text>
+        <text x="${W - pR}" y="${H - 4}" font-size="8.5" fill="#64748B" text-anchor="end">┈ KOSPI (${curve[curve.length - 1].benchPct >= 0 ? "+" : ""}${curve[curve.length - 1].benchPct}%)</text>
+      </svg>`;
+  }
+
+  function openPortfolioBacktestModal(poolMode = "MCAP") {
+    const allValid = state.allResults.filter((r) => r.rows && r.rows.length >= 70 && r.ind);
+    const filtValid = state.filtered.filter((r) => r.rows && r.rows.length >= 70 && r.ind);
+    if (!allValid.length) {
       alert("포트폴리오 백테스트는 실시간 스캔 완료 후 실행할 수 있습니다.\n[시장·스캔] 탭에서 스캔을 먼저 실행해 주세요!");
       return;
     }
-    const pool = candidates.slice(0, 50);
+    const pool = poolMode === "MCAP"
+      ? [...allValid].sort((a, b) => (b.meta.marketCapEok || 0) - (a.meta.marketCapEok || 0)).slice(0, 80)
+      : (filtValid.length ? filtValid : allValid).slice(0, 50);
+
     const pb = window.SwingEngine.runPortfolioBacktest(pool, {
       maxSlots: 5,
       mode: state.btMode,
       feePct: 0.45,
       entryTiming: "NEXT_OPEN",
       useMarketFilter: true,
-      marketFilterMaps: state.marketFilterMaps
+      marketFilterMaps: state.marketFilterMaps,
+      benchmarkRows: state.kospiRows
     });
     const cumCls = pb.cumReturnPct >= 0 ? "up" : "down";
     const pfClr = pb.profitFactor >= 1.5 ? "#059669" : pb.profitFactor >= 1.0 ? "#2563EB" : "#DC2626";
+    const alphaTxt = pb.alphaPct !== null
+      ? `<span class="${pb.alphaPct >= 0 ? "up" : "down"}" style="font-weight:800;">초과수익(Alpha) ${pb.alphaPct >= 0 ? "+" : ""}${pb.alphaPct}%p</span> (KOSPI ${pb.benchmarkReturnPct >= 0 ? "+" : ""}${pb.benchmarkReturnPct}%)`
+      : "지수 벤치마크 준비중";
+    const h1 = pb.halfSplit.h1, h2 = pb.halfSplit.h2;
     const contribHtml = pb.topContributors.length
       ? pb.topContributors.map((c) => `<span class="tag">${c.name} (${c.count}회 · <b class="${c.sumRet >= 0 ? "up" : "down"}">${c.sumRet >= 0 ? "+" : ""}${c.sumRet}%</b>)</span>`).join("")
       : `<span style="color:#64748B;">체결 이력 없음</span>`;
@@ -1437,17 +1529,23 @@
         `</tbody></table>`
       : `<p style="color:#64748B;">최근 1년간 체결된 거래가 없습니다.</p>`;
 
-    document.getElementById("modalTitle").textContent = `📊 포트폴리오 1년 백테스트 (상위 ${pb.stockCount}종목)`;
+    document.getElementById("modalTitle").textContent = `📊 포트폴리오 1년 백테스트 (${pb.stockCount}종목)`;
     document.getElementById("modalBody").innerHTML = `
-      <p class="g-meta">최대 ${pb.maxSlots}종목 동시보유 · 익일 시가 · 거래비용 ${pb.feePct}% · 지수 약세장 진입 차단(${pb.marketBlockedCount || 0}건 방어) · ${pb.mode === "TRAIL" ? "트레일링 분할" : "고정 1:2"}</p>
-      <div class="bt-grid" style="margin-bottom:10px;">
+      <div class="row" style="gap:6px; margin-bottom:8px;">
+        <button class="news-tab ${poolMode === "MCAP" ? "active" : ""}" data-pbpool="MCAP" style="flex:1; padding:5px 6px; font-size:11px;">시총상위 고정풀 (편향↓)</button>
+        <button class="news-tab ${poolMode === "FILTER" ? "active" : ""}" data-pbpool="FILTER" style="flex:1; padding:5px 6px; font-size:11px;">현재 필터 상위 50</button>
+      </div>
+      <p class="g-meta">최대 ${pb.maxSlots}종목 동시보유 · 익일 시가 · 비용 ${pb.feePct}% · 약세장 ${pb.marketBlockedCount || 0}건 방어 · ${alphaTxt}</p>
+      ${buildEquitySvg(pb.equityCurve)}
+      <div class="bt-grid" style="margin-bottom:8px;">
         <div class="bt-box"><div class="lbl">계좌 1년 수익</div><div class="val ${cumCls}">${pb.cumReturnPct >= 0 ? "+" : ""}${pb.cumReturnPct}%</div></div>
         <div class="bt-box"><div class="lbl">승률 (${pb.totalTrades}회)</div><div class="val" style="color:#2563EB;">${pb.winRate}%</div></div>
         <div class="bt-box"><div class="lbl">손익비(PF)</div><div class="val" style="color:${pfClr};">${pb.profitFactor}</div></div>
         <div class="bt-box"><div class="lbl">MDD / 샤프</div><div class="val" style="font-size:11.5px;"><span class="down">-${pb.mddPct}%</span> / ${pb.sharpe}</div></div>
       </div>
-      <div style="font-size:11px; color:#64748B; background:#F8FAFC; border-radius:8px; padding:7px 9px; margin-bottom:10px;">
-        ℹ️ <b>해석 참고:</b> 현재 스캔 상위 종목 풀을 기준으로 시뮬레이션하므로 선택 편향이 일부 반영될 수 있습니다. 절대 수익률보다 <b>손익비(PF)·MDD·지수 필터 방어 효과</b> 비교용으로 활용하세요.
+      <div class="row" style="gap:6px; margin-bottom:10px; font-size:11.5px;">
+        <div class="bt-box" style="flex:1; padding:6px;"><div class="lbl">전반기 (Walk-Forward 1)</div><div class="val ${h1.cumRet >= 0 ? "up" : "down"}" style="font-size:12px;">${h1.cumRet >= 0 ? "+" : ""}${h1.cumRet}% <span style="font-size:10px; color:#64748B;">(승률 ${h1.winRate}% · ${h1.count}회)</span></div></div>
+        <div class="bt-box" style="flex:1; padding:6px;"><div class="lbl">후반기 (Walk-Forward 2)</div><div class="val ${h2.cumRet >= 0 ? "up" : "down"}" style="font-size:12px;">${h2.cumRet >= 0 ? "+" : ""}${h2.cumRet}% <span style="font-size:10px; color:#64748B;">(승률 ${h2.winRate}% · ${h2.count}회)</span></div></div>
       </div>
       <div class="g-sec">
         <h4>🏆 수익 기여 TOP 종목</h4>
@@ -1459,7 +1557,12 @@
       </div>
     `;
     document.getElementById("guideModal").classList.add("open");
-  });
+    document.getElementById("modalBody").querySelectorAll("[data-pbpool]").forEach((b) => {
+      b.addEventListener("click", () => openPortfolioBacktestModal(b.dataset.pbpool));
+    });
+  }
+
+  document.getElementById("btnPortBt").addEventListener("click", () => openPortfolioBacktestModal("MCAP"));
 
   document.getElementById("btnShareList").addEventListener("click", () => {
     if (!state.filtered.length) return alert("공유할 추천 종목이 없습니다.");
@@ -1868,16 +1971,29 @@
 
   async function loadOrderBook(code) {
     const area = document.getElementById("dOrderBookArea");
-    area.innerHTML = "실시간 매도·매수 호가 잔량 조회 중...";
-    const ob = await window.SwingEngine.fetchAskingPrice(code);
+    area.innerHTML = "실시간 호가 잔량 · 체결강도 조회 중...";
+    const [ob, str] = await Promise.all([
+      window.SwingEngine.fetchAskingPrice(code),
+      window.SwingEngine.fetchTradeStrength(code)
+    ]);
+    let strHtml = "";
+    if (str) {
+      const sClr = str.strength >= 110 ? "#E11D48" : str.strength <= 90 ? "#2563EB" : "#475569";
+      const sLbl = str.strength >= 120 ? "강한 매수 우위" : str.strength >= 100 ? "매수 우위" : str.strength >= 85 ? "매도 우위" : "강한 매도 우위";
+      strHtml = `
+        <div style="display:flex; justify-content:space-between; align-items:center; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:6px 9px; margin-bottom:8px; font-size:11.5px;">
+          <span>⚡ 당일 체결강도(1분봉 추정): <b style="color:${sClr};">${str.strength.toFixed(1)}%</b> (${sLbl})</span>
+          <span style="color:#64748B;">고저위치 <b>${str.posPct}%</b></span>
+        </div>`;
+    }
     if (!ob || (ob.totalSell === 0 && ob.totalBuy === 0)) {
-      area.innerHTML = "장 마감 또는 호가 잔량 정보 없음";
+      area.innerHTML = strHtml + "장 마감 또는 호가 잔량 정보 없음";
       return;
     }
     const tot = ob.totalSell + ob.totalBuy;
     const sellPct = Math.round((ob.totalSell / tot) * 100);
     const buyPct = 100 - sellPct;
-    area.innerHTML = `
+    area.innerHTML = strHtml + `
       <div style="display:flex; justify-content:space-between; font-weight:700; margin-bottom:5px;">
         <span class="down">매도잔량 ${ob.totalSell.toLocaleString()}주 (${sellPct}%)</span>
         <span class="up">매수잔량 ${ob.totalBuy.toLocaleString()}주 (${buyPct}%)</span>

@@ -224,7 +224,25 @@
       } catch (_) {}
       return { code: cleanCode, name, market, closePrice, changeRate, marketCapEok: mcap, tradingValueEok: tval, volume: vol, nxt };
     } catch (_) {
-      return null;
+      // 1차 API 장애 시 네이버 실시간 polling API로 자동 폴백
+      try {
+        const p = JSON.parse(await nativeHttpGet(`https://polling.finance.naver.com/api/realtime?query=SERVICE_ITEM:${encodeURIComponent(cleanCode)}`));
+        const d = p && p.result && p.result.areas && p.result.areas[0] && p.result.areas[0].datas && p.result.areas[0].datas[0];
+        if (!d || !d.nv) return null;
+        return {
+          code: cleanCode,
+          name: d.nm || cleanCode,
+          market: d.mt === "2" ? "KOSDAQ" : "KOSPI",
+          closePrice: Number(d.nv) || 0,
+          changeRate: Number(d.cr) || 0,
+          marketCapEok: d.countOfListedStock ? Math.round((Number(d.nv) * Number(d.countOfListedStock)) / 1e8) : 0,
+          tradingValueEok: d.aa ? Math.round(Number(d.aa) / 1e8) : 0,
+          volume: Number(d.aq) || 0,
+          nxt: parseNxtInfo(d.nxtOverMarketPriceInfo)
+        };
+      } catch (__) {
+        return null;
+      }
     }
   }
 
@@ -1767,7 +1785,56 @@
   }
 
   /**
-   * 멀티종목 포트폴리오 1년 백테스트 (최대 N종목 동시보유 · 균등배분 · 거래비용 + 지수 필터 반영)
+   * 당일 1분봉 기반 실시간 추정 체결강도(%) 및 장중 고저 위치 계산
+   */
+  async function fetchTradeStrength(code) {
+    try {
+      const bars = await fetchMinuteBars(code, 1);
+      if (!bars || !bars.length) return null;
+      const lastDay = bars[bars.length - 1].date.slice(0, 5);
+      let upVol = 0, dnVol = 0, hi = -Infinity, lo = Infinity, cur = 0;
+      for (let i = 0; i < bars.length; i++) {
+        const b = bars[i];
+        if (b.date.slice(0, 5) !== lastDay) continue;
+        if (b.high > hi) hi = b.high;
+        if (b.low < lo) lo = b.low;
+        cur = b.close;
+        const prevC = i > 0 ? bars[i - 1].close : b.open;
+        if (b.close > b.open || (b.close === b.open && b.close >= prevC)) upVol += b.volume;
+        else dnVol += b.volume;
+      }
+      if (upVol + dnVol <= 0) return null;
+      const strength = dnVol > 0 ? Math.min(500, Math.round((upVol / dnVol) * 1000) / 10) : 200;
+      const posPct = hi > lo ? Math.round(((cur - lo) / (hi - lo)) * 100) : 50;
+      return { strength, upVol, dnVol, posPct };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /**
+   * 네이버 핵심 4대 API 연결 상태 자가 진단 (응답속도 ms + 정상 여부)
+   */
+  async function runApiDiagnostics() {
+    const checks = [
+      ["지수 일봉 (fchart)", "https://fchart.stock.naver.com/siseJson.naver?symbol=KOSPI&requestType=1&startTime=20261201&endTime=20261231&timeframe=day"],
+      ["종목 기본 · NXT (/basic)", "https://m.stock.naver.com/api/stock/005930/basic"],
+      ["실시간 폴백 (polling)", "https://polling.finance.naver.com/api/realtime?query=SERVICE_ITEM:005930"],
+      ["수급 · 뉴스 API", "https://m.stock.naver.com/api/stock/005930/trend?pageSize=2&page=1"]
+    ];
+    return Promise.all(checks.map(async ([name, url]) => {
+      const t0 = Date.now();
+      try {
+        const txt = await nativeHttpGet(url);
+        return { name, ok: !!(txt && txt.length > 10), ms: Date.now() - t0 };
+      } catch (e) {
+        return { name, ok: false, ms: Date.now() - t0, err: e.message };
+      }
+    }));
+  }
+
+  /**
+   * 멀티종목 포트폴리오 1년 백테스트 (최대 N종목 동시보유 · 균등배분 · 거래비용 + 지수 필터 + 벤치마크 비교 + 전/후반기 검증)
    */
   function runPortfolioBacktest(stockList, opts = {}) {
     const maxSlots = opts.maxSlots || 5;
@@ -1776,6 +1843,7 @@
     const entryTiming = opts.entryTiming || "NEXT_OPEN";
     const useMarketFilter = opts.useMarketFilter !== false;
     const mktMaps = opts.marketFilterMaps || null;
+    const benchRows = Array.isArray(opts.benchmarkRows) ? opts.benchmarkRows : null;
 
     const validStocks = (stockList || []).filter((s) => s && s.rows && s.rows.length >= 70 && s.ind);
     const allCandidates = [];
@@ -1805,7 +1873,6 @@
     const active = []; // 현재 보유 중인 슬롯들
     const executed = [];
     for (const cand of allCandidates) {
-      // 이미 청산된 슬롯 비우기
       for (let k = active.length - 1; k >= 0; k--) {
         if (active[k].exitDate <= cand.entryDate) active.splice(k, 1);
       }
@@ -1815,12 +1882,35 @@
       executed.push(cand);
     }
 
-    // 청산일 순 계좌 수익곡선(슬롯당 1/maxSlots 비중) & 샤프지수/MDD 산출
+    // 벤치마크(KOSPI) 날짜 -> 종가 맵
+    const benchPriceByDate = new Map();
+    if (benchRows) {
+      for (const br of benchRows) benchPriceByDate.set(br.date, br.close);
+    }
+    const getBenchClose = (dStr) => {
+      if (!benchRows || !benchRows.length) return null;
+      if (benchPriceByDate.has(dStr)) return benchPriceByDate.get(dStr);
+      let lastC = benchRows[0].close;
+      for (const br of benchRows) {
+        if (br.date <= dStr) lastC = br.close;
+        else break;
+      }
+      return lastC;
+    };
+
+    // 청산일 순 계좌 수익곡선 & 벤치마크 곡선 & 전/후반기(Walk-Forward) 분리
     const byExit = [...executed].sort((a, b) => a.exitDate.localeCompare(b.exitDate));
+    const startDate = byExit.length ? byExit[0].entryDate : "";
+    const endDate = byExit.length ? byExit[byExit.length - 1].exitDate : "";
+    const benchStart = startDate ? getBenchClose(startDate) : null;
+    const benchEnd = endDate ? getBenchClose(endDate) : null;
+
     let eq = 1.0, peakEq = 1.0, maxDd = 0;
     let grossWin = 0, grossLoss = 0;
     const slotRets = [];
     const byStock = new Map();
+    const equityCurve = startDate ? [{ date: startDate, eqPct: 0, benchPct: 0 }] : [];
+
     for (const t of byExit) {
       const contrib = (t.returnPct / 100) / maxSlots;
       slotRets.push(contrib);
@@ -1831,19 +1921,48 @@
       if (t.returnPct > 0) grossWin += t.returnPct;
       else grossLoss += Math.abs(t.returnPct);
 
+      const bCur = getBenchClose(t.exitDate);
+      const bPct = (benchStart && bCur) ? Math.round(((bCur / benchStart) - 1) * 1000) / 10 : 0;
+      equityCurve.push({
+        date: t.exitDate,
+        eqPct: Math.round((eq - 1) * 1000) / 10,
+        benchPct: bPct
+      });
+
       const prev = byStock.get(t.code) || { code: t.code, name: t.name, count: 0, sumRet: 0 };
       prev.count++;
       prev.sumRet += t.returnPct;
       byStock.set(t.code, prev);
     }
 
+    // 전/후반기 분리 (Walk-Forward Split)
+    const midIdx = Math.floor(byExit.length / 2);
+    const calcHalf = (arr) => {
+      if (!arr.length) return { count: 0, winRate: 0, cumRet: 0 };
+      let heq = 1.0, hw = 0;
+      for (const t of arr) {
+        if (t.returnPct > 0) hw++;
+        heq *= (1 + (t.returnPct / 100) / maxSlots);
+      }
+      return {
+        count: arr.length,
+        winRate: Math.round((hw / arr.length) * 100),
+        cumRet: Math.round((heq - 1) * 1000) / 10
+      };
+    };
+    const halfSplit = {
+      h1: calcHalf(byExit.slice(0, midIdx)),
+      h2: calcHalf(byExit.slice(midIdx))
+    };
+
     const total = executed.length;
     const wins = executed.filter((t) => t.returnPct > 0).length;
     const avgRet = total ? Math.round((executed.reduce((s, t) => s + t.returnPct, 0) / total) * 10) / 10 : 0;
     const cumRet = Math.round((eq - 1) * 1000) / 10;
+    const benchmarkReturnPct = (benchStart && benchEnd) ? Math.round(((benchEnd / benchStart) - 1) * 1000) / 10 : null;
+    const alphaPct = benchmarkReturnPct !== null ? Math.round((cumRet - benchmarkReturnPct) * 10) / 10 : null;
     const pf = grossLoss > 0 ? Math.round((grossWin / grossLoss) * 100) / 100 : (grossWin > 0 ? 9.99 : 0);
 
-    // 연율화 간이 샤프지수 (무위험수익률 3% 가정)
     let sharpe = 0;
     if (slotRets.length >= 5) {
       const mean = slotRets.reduce((s, v) => s + v, 0) / slotRets.length;
@@ -1865,6 +1984,10 @@
       winRate: total ? Math.round((wins / total) * 100) : 0,
       avgReturnPct: avgRet,
       cumReturnPct: cumRet,
+      benchmarkReturnPct,
+      alphaPct,
+      equityCurve,
+      halfSplit,
       profitFactor: pf,
       mddPct: Math.round(maxDd * 10) / 10,
       sharpe,
@@ -2211,6 +2334,8 @@
     fetchFuturesRealtime,
     fetchIndexInvestors,
     fetchAskingPrice,
+    fetchTradeStrength,
+    runApiDiagnostics,
     fetchGlobalMacro,
     fetchMarketNews,
     fetchStockNews,
