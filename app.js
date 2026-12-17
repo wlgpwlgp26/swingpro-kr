@@ -39,6 +39,7 @@
     sectorData: { industries: [], themes: [] },
     leadingSectorMap: new Map(),
     marketRegime: { signal: "YELLOW", label: "선별 대응장", mult: 0.65 },
+    marketFilterMaps: { KOSPI: new Map(), KOSDAQ: new Map() },
     currentSecTab: "industry",
     currentNewsCat: "mainnews",
     btMode: "TRAIL",
@@ -242,6 +243,10 @@
       const sigKp = window.SwingEngine.analyzeMarketIndex("KOSPI", rowsKp);
       const sigKq = window.SwingEngine.analyzeMarketIndex("KOSDAQ", rowsKq);
       const sigFut = window.SwingEngine.analyzeMarketIndex("코스피200 선물", rowsFut);
+      state.marketFilterMaps = {
+        KOSPI: window.SwingEngine.buildMarketFilterMap(rowsKp),
+        KOSDAQ: window.SwingEngine.buildMarketFilterMap(rowsKq)
+      };
 
       if (futRt && futRt.futClose) {
         sigFut.close = futRt.futClose;
@@ -574,6 +579,7 @@
     document.getElementById("btnSaveHold").addEventListener("click", () => {
       const rec = {
         code: m.code, name: m.name, market: m.market,
+        strategyType: (existing && existing.strategyType) || analysis.strategyType || "직접진입",
         buyPrice: Number(document.getElementById("mHoldPrice").value) || m.closePrice,
         qty: Math.max(1, Number(document.getElementById("mHoldQty").value) || 1),
         stopLoss: Number(document.getElementById("mHoldStop").value) || Math.round(m.closePrice * 0.94),
@@ -955,8 +961,37 @@
       });
     }
 
-    // 3) 📒 내 스윙 매매일지 (실현손익)
+    // 3) 📒 내 스윙 매매일지 (실현손익) + 홈 화면 보유종목 긴급 배너
     renderJournal();
+    renderHomeHoldingAlerts();
+  }
+
+  function renderHomeHoldingAlerts() {
+    const box = document.getElementById("homeHoldAlert");
+    if (!box) return;
+    const alerts = [];
+    for (const h of (state.holdings || [])) {
+      const cur = h.curPrice || h.buyPrice;
+      const ret = h.buyPrice > 0 ? ((cur / h.buyPrice) - 1) * 100 : 0;
+      if (cur <= h.stopLoss) {
+        alerts.push({ code: h.code, tone: "STOP", text: `🚨 [손절선 이탈] ${h.name} 현재 ${Math.round(cur).toLocaleString()}원 (${ret.toFixed(1)}%) ≤ 손절 ${Math.round(h.stopLoss).toLocaleString()}원` });
+      } else if (cur >= h.target1) {
+        alerts.push({ code: h.code, tone: "TARGET", text: `🎉 [1차 목표 도달] ${h.name} 현재 ${Math.round(cur).toLocaleString()}원 (+${ret.toFixed(1)}%) ≥ 목표 ${Math.round(h.target1).toLocaleString()}원 — 분할익절 검토` });
+      }
+    }
+    if (!alerts.length) {
+      box.style.display = "none";
+      box.innerHTML = "";
+      return;
+    }
+    box.style.display = "block";
+    box.innerHTML = alerts.map((al) => {
+      const bg = al.tone === "STOP" ? "#FEF2F2; border:1px solid #FECACA; color:#B91C1C;" : "#ECFDF5; border:1px solid #A7F3D0; color:#047857;";
+      return `<div data-alertcode="${al.code}" style="background:${bg} border-radius:10px; padding:9px 12px; font-size:12px; font-weight:700; margin-bottom:6px; cursor:pointer;">${al.text} ▸</div>`;
+    }).join("");
+    box.querySelectorAll("[data-alertcode]").forEach((el) => {
+      el.addEventListener("click", () => openStockByCode(el.dataset.alertcode));
+    });
   }
 
   function openCloseHoldingModal(h) {
@@ -988,7 +1023,7 @@
     document.getElementById("btnConfirmSell").addEventListener("click", () => {
       const { sp, sq, pnl, ret } = updatePrev();
       const closedAt = new Date().toLocaleDateString("ko-KR", { month: "2-digit", day: "2-digit" });
-      state.journal.unshift({ code: h.code, name: h.name, buyPrice: h.buyPrice, sellPrice: sp, qty: sq, pnl, retPct: ret, closedAt });
+      state.journal.unshift({ code: h.code, name: h.name, strategyType: h.strategyType || "일반", buyPrice: h.buyPrice, sellPrice: sp, qty: sq, pnl, retPct: ret, closedAt });
       lsSave(LS_KEYS.JOURNAL, state.journal.slice(0, 100));
       if (sq >= h.qty) state.holdings = state.holdings.filter((x) => x.code !== h.code);
       else h.qty -= sq;
@@ -1005,10 +1040,12 @@
 
   function renderJournal() {
     const statsEl = document.getElementById("journalStats");
+    const stratEl = document.getElementById("journalStratStats");
     const listEl = document.getElementById("journalContainer");
     const list = state.journal || [];
     if (!list.length) {
       statsEl.innerHTML = "";
+      if (stratEl) stratEl.innerHTML = "";
       listEl.innerHTML = `<div class="empty-box" style="padding:16px 10px;">보유 종목에서 <b>[💰 청산]</b>을 눌러 매도가를 기록하면 누적 수익률·승률이 자동 집계됩니다.</div>`;
       return;
     }
@@ -1025,10 +1062,28 @@
       <div class="bt-box"><div class="lbl">평균수익</div><div class="val ${aCls}">${avgRet >= 0 ? "+" : ""}${avgRet}%</div></div>
       <div class="bt-box"><div class="lbl">누적손익</div><div class="val ${pCls}" style="font-size:11.5px;">${sumPnl >= 0 ? "+" : ""}${Math.round(sumPnl / 10000).toLocaleString()}만</div></div>
     `;
-    listEl.innerHTML = `<table class="sup-tbl"><thead><tr><th>일자</th><th>종목</th><th>수익률</th><th>실현손익</th></tr></thead><tbody>` +
+    if (stratEl) {
+      const byStrat = {};
+      for (const j of list) {
+        const k = j.strategyType || "일반";
+        if (!byStrat[k]) byStrat[k] = { cnt: 0, wins: 0, sumRet: 0 };
+        byStrat[k].cnt++;
+        if (j.pnl > 0) byStrat[k].wins++;
+        byStrat[k].sumRet += j.retPct;
+      }
+      stratEl.innerHTML = `<div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:4px;">📊 내 전략별 성적표</div><div class="sc-meta">` +
+        Object.entries(byStrat).map(([k, s]) => {
+          const wr = Math.round((s.wins / s.cnt) * 100);
+          const ar = Math.round((s.sumRet / s.cnt) * 10) / 10;
+          const cls = ar >= 0 ? "up" : "down";
+          return `<span class="tag">${k} ${s.cnt}회 · 승률 ${wr}% · <b class="${cls}">${ar >= 0 ? "+" : ""}${ar}%</b></span>`;
+        }).join("") + `</div>`;
+    }
+    listEl.innerHTML = `<table class="sup-tbl"><thead><tr><th>일자</th><th>종목(전략)</th><th>수익률</th><th>실현손익</th></tr></thead><tbody>` +
       list.slice(0, 15).map((j) => {
         const c = j.pnl >= 0 ? "up" : "down";
-        return `<tr><td>${j.closedAt}</td><td style="font-weight:700;">${j.name}</td><td class="${c}"><b>${j.retPct >= 0 ? "+" : ""}${j.retPct.toFixed(1)}%</b></td><td class="${c}">${j.pnl >= 0 ? "+" : ""}${Math.round(j.pnl).toLocaleString()}</td></tr>`;
+        const stTag = j.strategyType ? `<span style="font-size:10px; color:#64748B;"> (${j.strategyType})</span>` : "";
+        return `<tr><td>${j.closedAt}</td><td style="font-weight:700;">${j.name}${stTag}</td><td class="${c}"><b>${j.retPct >= 0 ? "+" : ""}${j.retPct.toFixed(1)}%</b></td><td class="${c}">${j.pnl >= 0 ? "+" : ""}${Math.round(j.pnl).toLocaleString()}</td></tr>`;
       }).join("") + `</tbody></table>`;
   }
 
@@ -1217,9 +1272,20 @@
       }
       prelim.sort((a, b) => b.totalScore - a.totalScore);
 
-      // 수급·실적 보강 범위 확대 (표준 80종목 / 광역 110종목)
-      const enrichLimit = topPerMarket >= 300 ? 110 : 80;
-      const topCodes = prelim.slice(0, Math.min(enrichLimit, prelim.length)).map((x) => x.meta.code);
+      // 수급·실적 보강 범위 확대 (표준 100 / 광역 140) + 조용한 VCP/포켓피벗/HTF 종목 최우선 포함!
+      const enrichLimit = topPerMarket >= 300 ? 140 : 100;
+      const prioritySet = new Set();
+      for (const x of prelim) {
+        if (x.isVcp || x.isPocketPivot || x.isHighTightFlag || x.isBreakout) {
+          prioritySet.add(x.meta.code);
+          if (prioritySet.size >= Math.floor(enrichLimit * 0.6)) break;
+        }
+      }
+      for (const x of prelim) {
+        if (prioritySet.size >= enrichLimit) break;
+        prioritySet.add(x.meta.code);
+      }
+      const topCodes = [...prioritySet];
       const enrichMap = await window.SwingEngine.runPool(
         topCodes, 8,
         async (code) => {
@@ -1345,7 +1411,9 @@
       maxSlots: 5,
       mode: state.btMode,
       feePct: 0.45,
-      entryTiming: "NEXT_OPEN"
+      entryTiming: "NEXT_OPEN",
+      useMarketFilter: true,
+      marketFilterMaps: state.marketFilterMaps
     });
     const cumCls = pb.cumReturnPct >= 0 ? "up" : "down";
     const pfClr = pb.profitFactor >= 1.5 ? "#059669" : pb.profitFactor >= 1.0 ? "#2563EB" : "#DC2626";
@@ -1360,12 +1428,15 @@
 
     document.getElementById("modalTitle").textContent = `📊 포트폴리오 1년 백테스트 (상위 ${pb.stockCount}종목)`;
     document.getElementById("modalBody").innerHTML = `
-      <p class="g-meta">최대 ${pb.maxSlots}종목 동시보유(균등배분) · 익일 시가 체결 · 왕복 거래비용 ${pb.feePct}% 반영 · ${pb.mode === "TRAIL" ? "트레일링 분할익절" : "고정 1:2"}</p>
+      <p class="g-meta">최대 ${pb.maxSlots}종목 동시보유 · 익일 시가 · 거래비용 ${pb.feePct}% · 지수 약세장 진입 차단(${pb.marketBlockedCount || 0}건 방어) · ${pb.mode === "TRAIL" ? "트레일링 분할" : "고정 1:2"}</p>
       <div class="bt-grid" style="margin-bottom:10px;">
         <div class="bt-box"><div class="lbl">계좌 1년 수익</div><div class="val ${cumCls}">${pb.cumReturnPct >= 0 ? "+" : ""}${pb.cumReturnPct}%</div></div>
         <div class="bt-box"><div class="lbl">승률 (${pb.totalTrades}회)</div><div class="val" style="color:#2563EB;">${pb.winRate}%</div></div>
         <div class="bt-box"><div class="lbl">손익비(PF)</div><div class="val" style="color:${pfClr};">${pb.profitFactor}</div></div>
         <div class="bt-box"><div class="lbl">MDD / 샤프</div><div class="val" style="font-size:11.5px;"><span class="down">-${pb.mddPct}%</span> / ${pb.sharpe}</div></div>
+      </div>
+      <div style="font-size:11px; color:#64748B; background:#F8FAFC; border-radius:8px; padding:7px 9px; margin-bottom:10px;">
+        ℹ️ <b>해석 참고:</b> 현재 스캔 상위 종목 풀을 기준으로 시뮬레이션하므로 선택 편향이 일부 반영될 수 있습니다. 절대 수익률보다 <b>손익비(PF)·MDD·지수 필터 방어 효과</b> 비교용으로 활용하세요.
       </div>
       <div class="g-sec">
         <h4>🏆 수익 기여 TOP 종목</h4>
@@ -1520,9 +1591,13 @@
     if (!a || !a.rows || !a.ind) return;
     const feeEl = document.getElementById("chkBtFee");
     const openEl = document.getElementById("chkBtNextOpen");
+    const mktEl = document.getElementById("chkBtMktFilter");
     const feePct = !feeEl || feeEl.checked ? 0.45 : 0;
     const entryTiming = !openEl || openEl.checked ? "NEXT_OPEN" : "CLOSE";
-    const bt = window.SwingEngine.runSwingBacktest(a.rows, a.ind, { mode: state.btMode, feePct, entryTiming });
+    const useMarketFilter = !mktEl || mktEl.checked;
+    const mktKey = a.meta && a.meta.market === "KOSDAQ" ? "KOSDAQ" : "KOSPI";
+    const mktMap = state.marketFilterMaps ? (state.marketFilterMaps[mktKey] || state.marketFilterMaps.KOSPI) : null;
+    const bt = window.SwingEngine.runSwingBacktest(a.rows, a.ind, { mode: state.btMode, feePct, entryTiming, useMarketFilter, marketFilterMap: mktMap });
     a._btTrades = bt.trades;
     const cumCls = bt.cumReturnPct >= 0 ? "up" : "down";
     const pfClr = bt.profitFactor >= 1.5 ? "#059669" : bt.profitFactor >= 1.0 ? "#2563EB" : "#DC2626";
@@ -1554,12 +1629,12 @@
       }).join("");
       document.getElementById("dBtList").innerHTML = `
         <table class="sup-tbl"><thead><tr><th>진입일</th><th>전략</th><th>청산사유</th><th>수익률</th></tr></thead><tbody>${recRows}</tbody></table>
-        <div style="font-size:10.5px; color:#64748B; margin-top:4px;">※ ${entryTiming === "NEXT_OPEN" ? "익일 시가 체결" : "신호 당일 종가"} · 왕복 거래비용 ${feePct}% 적용 · 차트 [백테스트] 칩으로 타점 표시</div>
+        <div style="font-size:10.5px; color:#64748B; margin-top:4px;">※ ${entryTiming === "NEXT_OPEN" ? "익일 시가 체결" : "신호 당일 종가"} · 거래비용 ${feePct}%${useMarketFilter && bt.marketBlockedCount ? ` · 약세장 ${bt.marketBlockedCount}건 차단` : ""} · 차트 [백테스트] 칩으로 타점 표시</div>
       `;
     }
   }
 
-  ["chkBtFee", "chkBtNextOpen"].forEach((id) => {
+  ["chkBtFee", "chkBtNextOpen", "chkBtMktFilter"].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener("change", () => {
@@ -1866,21 +1941,20 @@
   bindChip("togCloud", "chipCloud", "showCloud");
   bindChip("togLvl", "chipLvl", "showLevels");
   bindChip("togFibo", "chipFibo", "showFibo");
+  bindChip("togVolProf", "chipVolProf", "showVolProfile");
   bindChip("togBt", "chipBt", "showBacktest");
   bindChip("togVwap", "chipVwap", "showVwap");
 
-  document.getElementById("togRsi").addEventListener("click", () => {
-    chart.oscMode = "RSI";
-    document.getElementById("chipRsi").classList.add("active");
-    document.getElementById("chipMacd").classList.remove("active");
+  const setOscMode = (mode) => {
+    chart.oscMode = mode;
+    document.getElementById("chipRsi").classList.toggle("active", mode === "RSI");
+    document.getElementById("chipMacd").classList.toggle("active", mode === "MACD");
+    document.getElementById("chipObv").classList.toggle("active", mode === "OBV");
     chart.draw();
-  });
-  document.getElementById("togMacd").addEventListener("click", () => {
-    chart.oscMode = "MACD";
-    document.getElementById("chipMacd").classList.add("active");
-    document.getElementById("chipRsi").classList.remove("active");
-    chart.draw();
-  });
+  };
+  document.getElementById("togRsi").addEventListener("click", () => setOscMode("RSI"));
+  document.getElementById("togMacd").addEventListener("click", () => setOscMode("MACD"));
+  document.getElementById("togObv").addEventListener("click", () => setOscMode("OBV"));
 
   window.addEventListener("resize", () => { if (state.currentTab === "detail") chart.draw(); });
 

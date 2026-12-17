@@ -162,7 +162,8 @@
     }
 
     for (const mkt of markets) {
-      await fetchPages("marketValue", mkt, topPerMkt);
+      // 거래량 건조 VCP 중소형주 누락 방지를 위해 시총 순위 페이지를 1페이지(+50종목) 추가 확보
+      await fetchPages("marketValue", mkt, topPerMkt + 50);
       await fetchPages("quantTop", mkt, 50);
       await fetchPages("up", mkt, 30);
     }
@@ -1525,11 +1526,32 @@
   }
 
   /**
+   * 지수(코스피/코스닥) 일봉 기반 약세장 필터 맵 생성
+   * - true: 20일선 위 또는 (20일>=60일선 && 60일선 위) → 신규 진입 허용
+   * - false: 20일·60일선 하회 약세 구간 → 신규 진입 차단
+   */
+  function buildMarketFilterMap(indexRows) {
+    const map = new Map();
+    if (!indexRows || indexRows.length < 30) return map;
+    const ind = computeIndicators(indexRows);
+    for (let i = 0; i < indexRows.length; i++) {
+      const c = indexRows[i].close;
+      const m20 = ind.ma20[i];
+      const m60 = ind.ma60[i];
+      if (!m20) { map.set(indexRows[i].date, true); continue; }
+      const allow = c >= m20 || (m60 && m20 >= m60 && c >= m60);
+      map.set(indexRows[i].date, !!allow);
+    }
+    return map;
+  }
+
+  /**
    * 최근 1년(약 250거래일) 스윙 전략 고도화 백테스트
    * - 진입: 포켓피벗 / 20일 돌파(윗꼬리 필터) / 20일선 눌림목
    * - 현실 옵션:
    *   - feePct: 왕복 거래비용(수수료+거래세+슬리피지, 기본 0.45%)
    *   - entryTiming: "NEXT_OPEN"(익일 시가 체결, 기본) | "CLOSE"(신호 당일 종가)
+   *   - marketFilterMap: 지수 약세장 진입 차단 맵 (선택)
    * - 청산 모드:
    *   - "TRAIL" (기본): 1:2 도달 시 50% 분할익절 + 본절 스탑 상향 + 나머지 10일선/2×ATR 트레일링 스탑 (최대 40일)
    *   - "FIXED" (비교): 손절 -6%, 고정 익절 +12%, 20일선 이탈, 최대 15일
@@ -1538,10 +1560,12 @@
     const mode = opts.mode || "TRAIL";
     const feePct = opts.feePct !== undefined ? Number(opts.feePct) : 0.45;
     const entryTiming = opts.entryTiming || "NEXT_OPEN";
+    const mktMap = opts.useMarketFilter !== false && opts.marketFilterMap instanceof Map && opts.marketFilterMap.size
+      ? opts.marketFilterMap : null;
     const emptyRes = {
       mode, feePct, entryTiming, trades: [], totalTrades: 0, wins: 0, winRate: 0,
       avgReturnPct: 0, cumReturnPct: 0, profitFactor: 0, mddPct: 0,
-      byStrategy: {}
+      marketBlockedCount: 0, byStrategy: {}
     };
     const n = rows ? rows.length : 0;
     if (!rows || n < 70 || !ind) return emptyRes;
@@ -1549,6 +1573,7 @@
     const startIdx = Math.max(60, n - 250);
     const trades = [];
     let pos = null;
+    let marketBlockedCount = 0;
 
     for (let i = startIdx; i < n; i++) {
       const r = rows[i];
@@ -1649,6 +1674,10 @@
       const isPullback = ma5 > ma20 && ma20 > ma60 && nearMa20 && rsi >= 42 && rsi <= 62 && vr >= 0.7 && vr <= 1.8;
 
       if (isPocket || isBreakout || isPullback) {
+        if (mktMap && mktMap.has(r.date) && !mktMap.get(r.date)) {
+          marketBlockedCount++;
+          continue;
+        }
         const useNextOpen = entryTiming === "NEXT_OPEN" && i + 1 < n;
         const fillIdx = useNextOpen ? i + 1 : i;
         const fillBar = rows[fillIdx];
@@ -1709,23 +1738,30 @@
       cumReturnPct: cumRet,
       profitFactor: pf,
       mddPct: Math.round(maxDd * 10) / 10,
+      marketBlockedCount,
       byStrategy
     };
   }
 
   /**
-   * 멀티종목 포트폴리오 1년 백테스트 (최대 N종목 동시보유 · 균등배분 · 거래비용 반영)
+   * 멀티종목 포트폴리오 1년 백테스트 (최대 N종목 동시보유 · 균등배분 · 거래비용 + 지수 필터 반영)
    */
   function runPortfolioBacktest(stockList, opts = {}) {
     const maxSlots = opts.maxSlots || 5;
     const mode = opts.mode || "TRAIL";
     const feePct = opts.feePct !== undefined ? Number(opts.feePct) : 0.45;
     const entryTiming = opts.entryTiming || "NEXT_OPEN";
+    const useMarketFilter = opts.useMarketFilter !== false;
+    const mktMaps = opts.marketFilterMaps || null;
 
     const validStocks = (stockList || []).filter((s) => s && s.rows && s.rows.length >= 70 && s.ind);
     const allCandidates = [];
+    let totalBlocked = 0;
     for (const st of validStocks) {
-      const bt = runSwingBacktest(st.rows, st.ind, { mode, feePct, entryTiming });
+      const mktKey = st.meta && st.meta.market === "KOSDAQ" ? "KOSDAQ" : "KOSPI";
+      const mktMap = mktMaps ? (mktMaps[mktKey] || mktMaps.KOSPI || null) : null;
+      const bt = runSwingBacktest(st.rows, st.ind, { mode, feePct, entryTiming, useMarketFilter, marketFilterMap: mktMap });
+      totalBlocked += bt.marketBlockedCount || 0;
       for (const t of bt.trades) {
         allCandidates.push({
           code: st.meta.code,
@@ -1809,6 +1845,7 @@
       profitFactor: pf,
       mddPct: Math.round(maxDd * 10) / 10,
       sharpe,
+      marketBlockedCount: totalBlocked,
       topContributors,
       recentTrades: byExit.slice(-6).reverse()
     };
@@ -2158,6 +2195,7 @@
     fetchSectorStocks,
     fetchConsensusAndResearch,
     buildHoldingAdvisor,
+    buildMarketFilterMap,
     runSwingBacktest,
     runPortfolioBacktest,
     computeIndicators,

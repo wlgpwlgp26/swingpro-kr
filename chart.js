@@ -34,6 +34,7 @@
       this.showCloud = true;
       this.showLevels = true;
       this.showFibo = false;
+      this.showVolProfile = false;
       this.showBacktest = false;
       this.showVwap = true;
 
@@ -427,6 +428,47 @@
         }
       }
 
+      // 2-B) 가격대별 매물대 (Volume Profile · POC 강조)
+      if (this.showVolProfile && visHi > visLo) {
+        const bins = 18;
+        const binVol = new Array(bins).fill(0);
+        const step = (visHi - visLo) / bins;
+        for (let i = start; i <= end; i++) {
+          const tp = (rows[i].high + rows[i].low + rows[i].close) / 3;
+          const b = Math.max(0, Math.min(bins - 1, Math.floor((tp - visLo) / step)));
+          binVol[b] += rows[i].volume || 0;
+        }
+        let maxBinVol = 1, pocIdx = 0;
+        for (let b = 0; b < bins; b++) {
+          if (binVol[b] > maxBinVol) { maxBinVol = binVol[b]; pocIdx = b; }
+        }
+        const maxBarW = plotW * 0.28;
+        for (let b = 0; b < bins; b++) {
+          if (binVol[b] <= 0) continue;
+          const pLo = visLo + b * step;
+          const pHi = pLo + step;
+          const yTop = yPrice(pHi);
+          const yBot = yPrice(pLo);
+          const bw = (binVol[b] / maxBinVol) * maxBarW;
+          const isPoc = b === pocIdx;
+          ctx.fillStyle = isPoc ? "rgba(245, 158, 11, 0.32)" : "rgba(100, 116, 139, 0.16)";
+          ctx.fillRect(padL + plotW - bw, yTop, bw, Math.max(2, yBot - yTop - 1));
+        }
+        const pocPrice = visLo + (pocIdx + 0.5) * step;
+        const yPoc = yPrice(pocPrice);
+        ctx.strokeStyle = "rgba(217, 119, 6, 0.7)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 3]);
+        ctx.beginPath(); ctx.moveTo(padL, yPoc); ctx.lineTo(padL + plotW, yPoc); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(255,251,235,0.92)";
+        ctx.fillRect(padL + 2, yPoc - 10, 96, 11);
+        ctx.fillStyle = "#B45309";
+        ctx.font = "bold 9px sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText(`최대매물 ${Math.round(pocPrice).toLocaleString()}`, padL + 4, yPoc - 1.5);
+      }
+
       const drawLine = (arr, color, lw = 1, dash = []) => {
         ctx.strokeStyle = color;
         ctx.lineWidth = lw;
@@ -509,12 +551,14 @@
         const levels = this.myBuyPrice
           ? [
               ...(this.myTarget1 ? [[this.myTarget1, "#059669", [4, 3], "내목표"]] : []),
+              ...(tp && tp.trailingStop ? [[tp.trailingStop, "#0891B2", [3, 2], "트레일"]] : []),
               ...(this.myStopLoss ? [[this.myStopLoss, "#E11D48", [4, 3], "내손절"]] : [])
             ]
           : [
               [tp.target2, "#047857", [2, 3], "2차"],
               [tp.target1, "#059669", [4, 3], "1차"],
               [tp.entryPrice, "#D97706", [5, 2], "진입"],
+              ...(tp.trailingStop ? [[tp.trailingStop, "#0891B2", [3, 2], "트레일"]] : []),
               [tp.stopLoss, "#E11D48", [4, 3], "손절"]
             ];
         for (const [val, clr, dash, tag] of levels) {
@@ -634,6 +678,38 @@
         ctx.fillText("RSI(14)", padL + 3, oscTop + 9);
         const curRsi = ind.rsi14[end] != null ? ind.rsi14[end] : 50;
         this._drawAxisRibbon(ctx, padL + plotW, Math.max(oscTop + 9, Math.min(oscTop + oscH - 9, yR(curRsi))), padR - 2, 17, "#EA580C", curRsi.toFixed(2));
+      } else if (this.oscMode === "OBV" && ind.obv) {
+        let oMin = Infinity, oMax = -Infinity;
+        for (let i = start; i <= end; i++) {
+          const v = ind.obv[i] || 0;
+          if (v < oMin) oMin = v;
+          if (v > oMax) oMax = v;
+        }
+        const oSpan = Math.max(1, oMax - oMin);
+        const yO = (v) => oscTop + 6 + (1 - (v - oMin) / oSpan) * (oscH - 12);
+        // OBV 20봉 이동평균선 (점선)
+        ctx.strokeStyle = "#94A3B8"; ctx.lineWidth = 1; ctx.setLineDash([3, 2]); ctx.beginPath();
+        let stMa = false;
+        for (let i = start; i <= end; i++) {
+          if (i < 19) continue;
+          let sum = 0; for (let k = i - 19; k <= i; k++) sum += ind.obv[k] || 0;
+          const x = xOf(i), y = yO(sum / 20);
+          if (!stMa) { ctx.moveTo(x, y); stMa = true; } else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // OBV 본선
+        ctx.strokeStyle = "#7C3AED"; ctx.lineWidth = 1.45; ctx.beginPath();
+        for (let i = start; i <= end; i++) {
+          const x = xOf(i), y = yO(ind.obv[i] || 0);
+          if (i === start) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.fillStyle = "#7C3AED"; ctx.font = "bold 9.5px sans-serif"; ctx.textAlign = "left";
+        ctx.fillText("OBV (거래량누계)", padL + 3, oscTop + 9);
+        const curObv = ind.obv[end] || 0;
+        const obvTag = (curObv < 0 ? "-" : "") + this._fmtVol(Math.abs(curObv));
+        this._drawAxisRibbon(ctx, padL + plotW, Math.max(oscTop + 9, Math.min(oscTop + oscH - 9, yO(curObv))), padR - 2, 17, "#7C3AED", obvTag);
       } else {
         let mAbs = 1e-6;
         for (let i = start; i <= end; i++) {
