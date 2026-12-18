@@ -196,6 +196,305 @@
     return list;
   }
 
+  // 거래대금·시총 조건 완전 무시: 코스피/코스닥 전종목(상장 보통주) 수집
+  async function fetchAllKrxStocks(opts = {}) {
+    const markets = opts.markets || ["KOSPI", "KOSDAQ"];
+    const exclPref = opts.excludePreferred !== false;
+    const onProgress = opts.onProgress;
+    const isCancelled = opts.isCancelled;
+    const map = new Map();
+    const pageSize = 100;
+
+    for (const mkt of markets) {
+      let page = 1;
+      let doneMarket = false;
+      while (!doneMarket && page <= 35) {
+        if (isCancelled && isCancelled()) return [...map.values()];
+        // 4페이지씩 병렬 수집으로 전종목 목록 고속 확보
+        const batchPages = [];
+        for (let k = 0; k < 4 && page <= 35; k++, page++) batchPages.push(page);
+        const results = await Promise.all(batchPages.map(async (p) => {
+          const url = `https://m.stock.naver.com/api/stocks/marketValue/${mkt}?page=${p}&pageSize=${pageSize}`;
+          try {
+            const txt = await nativeHttpGet(url);
+            const data = JSON.parse(txt);
+            return data.stocks || [];
+          } catch (_) {
+            return [];
+          }
+        }));
+        for (const items of results) {
+          if (!items.length) { doneMarket = true; continue; }
+          for (const it of items) {
+            if (it.stockEndType !== "stock") continue;
+            const code = String(it.itemCode || "").trim();
+            const name = String(it.stockName || "").trim();
+            if (isExcludedStock(code, name, exclPref)) continue;
+            const closePrice = parseNum(it.closePrice);
+            if (closePrice <= 0) continue;
+            const mcap = parseNum(it.marketValue);
+            const tval = parseNum(it.accumulatedTradingValue) / 100.0;
+            const changeRate = parseNum(it.fluctuationsRatio);
+            const volume = Math.round(parseNum(it.accumulatedTradingVolume));
+            if (!map.has(code)) {
+              map.set(code, { code, name, market: mkt, closePrice, changeRate, marketCapEok: mcap, tradingValueEok: tval, volume });
+            }
+          }
+          if (items.length < pageSize) doneMarket = true;
+        }
+        if (onProgress) onProgress(mkt, map.size);
+      }
+    }
+    return [...map.values()];
+  }
+
+  // 작전주 · 세력주 매집 차트 정밀 탐지 엔진 (거래대금·시총 무관 순수 차트·거래량·OBV 분석)
+  function analyzeWhaleAccumulation(meta, rows) {
+    if (!rows || rows.length < 70) return null;
+    const n = rows.length;
+    const last = rows[n - 1];
+    const close = last.close;
+    if (!close || close <= 0) return null;
+
+    // 이동평균 계산 헬퍼
+    const sma = (len, offset = 0) => {
+      const end = n - offset;
+      const start = end - len;
+      if (start < 0) return null;
+      let s = 0;
+      for (let i = start; i < end; i++) s += rows[i].close;
+      return s / len;
+    };
+    const volSma = (len, offset = 0) => {
+      const end = n - offset;
+      const start = end - len;
+      if (start < 0) return 0;
+      let s = 0;
+      for (let i = start; i < end; i++) s += (rows[i].volume || 0);
+      return s / len;
+    };
+
+    const ma20 = sma(20);
+    const ma60 = sma(60);
+    const ma120 = n >= 120 ? sma(120) : ma60;
+    const ma224 = n >= 224 ? sma(224) : ma120;
+    if (!ma20 || !ma60) return null;
+
+    // 0) 배제 필터: 이미 단기 과열 급등 완료되었거나(설거지 위험) 자유낙하 신저가 폭락 제외
+    const disp20 = ((close / ma20) - 1) * 100;
+    const ret20 = rows[n - 21] && rows[n - 21].close > 0 ? ((close / rows[n - 21].close) - 1) * 100 : 0;
+    if (disp20 > 22 || ret20 > 45) return null; // 이미 발사 완료·과열 제외
+
+    // 1년(최대 240봉) 고저 및 60일 박스권 계산
+    const lookYear = Math.min(n, 240);
+    let high52 = 0, low52 = Infinity;
+    for (let i = n - lookYear; i < n; i++) {
+      if (rows[i].high > high52) high52 = rows[i].high;
+      if (rows[i].low > 0 && rows[i].low < low52) low52 = rows[i].low;
+    }
+    const pos52 = high52 > low52 ? (close - low52) / (high52 - low52) : 0.5;
+    if (pos52 > 0.72) return null; // 이미 연고점 부근 고점권 종목 제외
+
+    let boxHigh60 = 0, boxLow60 = Infinity;
+    let boxHigh40 = 0, boxLow40 = Infinity;
+    for (let i = n - 60; i < n; i++) {
+      if (rows[i].high > boxHigh60) boxHigh60 = rows[i].high;
+      if (rows[i].low > 0 && rows[i].low < boxLow60) boxLow60 = rows[i].low;
+      if (i >= n - 40) {
+        if (rows[i].high > boxHigh40) boxHigh40 = rows[i].high;
+        if (rows[i].low > 0 && rows[i].low < boxLow40) boxLow40 = rows[i].low;
+      }
+    }
+    const boxRange60 = boxLow60 > 0 ? ((boxHigh60 - boxLow60) / boxLow60) * 100 : 99;
+    const boxRange40 = boxLow40 > 0 ? ((boxHigh40 - boxLow40) / boxLow40) * 100 : 99;
+
+    // 최근 60일 신저가 이탈 하락 칼날 제외
+    const vol5 = volSma(5);
+    const vol20 = volSma(20);
+    const vol60 = volSma(60);
+    if (close <= boxLow60 * 1.01 && last.close < last.open && vol20 > 0 && last.volume > vol20 * 1.5) {
+      return null;
+    }
+
+    let score = 0;
+    const signals = [];
+
+    // 1) 매집봉 탐지 (최근 60봉 내 거래량 2.6배+ 급증 양봉 또는 윗꼬리 매물소화봉)
+    let accumBarCount = 0;
+    let upperShadowSpikeCount = 0;
+    let spikeVolSum = 0;
+    let lastSpikeIdx = -1;
+    let maxVolRatio = 0;
+    for (let i = Math.max(20, n - 60); i < n; i++) {
+      const r = rows[i];
+      const prev = rows[i - 1];
+      if (!prev || prev.close <= 0) continue;
+      // 해당 시점 직전 20일 평균 거래량
+      let v20Local = 0;
+      for (let j = i - 20; j < i; j++) v20Local += (rows[j].volume || 0);
+      v20Local /= 20;
+      if (v20Local <= 0) continue;
+
+      const vRatio = r.volume / v20Local;
+      const highPct = ((r.high / prev.close) - 1) * 100;
+      const closePct = ((r.close / prev.close) - 1) * 100;
+      const rng = Math.max(1, r.high - r.low);
+      const upperShadow = (r.high - Math.max(r.open, r.close)) / rng;
+
+      // 조건: 거래량 2.6배 이상 + 장중 고가 +4.5% 이상 + 종가 급락(-3% 이하) 아닌 경우
+      if (vRatio >= 2.6 && highPct >= 4.5 && closePct >= -2.5) {
+        // 연속 봉은 1회로 묶어 중복 카운트 방지
+        if (lastSpikeIdx < 0 || i - lastSpikeIdx >= 3) {
+          accumBarCount++;
+          spikeVolSum += r.volume;
+          lastSpikeIdx = i;
+          if (vRatio > maxVolRatio) maxVolRatio = vRatio;
+          if (upperShadow >= 0.35 && highPct >= 6.0) upperShadowSpikeCount++;
+        }
+      }
+    }
+
+    if (accumBarCount >= 3) {
+      score += 30;
+      signals.push(`매집봉 ${accumBarCount}회(최대 ${maxVolRatio.toFixed(1)}배)`);
+    } else if (accumBarCount === 2) {
+      score += 22;
+      signals.push(`매집봉 2회(${maxVolRatio.toFixed(1)}배)`);
+    } else if (accumBarCount === 1 && maxVolRatio >= 3.5) {
+      score += 12;
+      signals.push(`대량 매집봉(${maxVolRatio.toFixed(1)}배)`);
+    }
+    if (upperShadowSpikeCount >= 1) {
+      score += 6;
+      signals.push(`윗꼬리 매물테스트`);
+    }
+
+    // 2) 바닥 공구리 횡보 (낮은 연중 위치 + 타이트한 박스권)
+    if (pos52 <= 0.45) {
+      score += 14;
+      signals.push(`바닥권(${Math.round(pos52 * 100)}%)`);
+    } else if (pos52 <= 0.62) {
+      score += 7;
+    }
+    if (boxRange40 <= 22 || boxRange60 <= 28) {
+      score += 16;
+      signals.push(`공구리 횡보(${Math.round(Math.min(boxRange40, boxRange60))}%)`);
+    } else if (boxRange40 <= 30 || boxRange60 <= 36) {
+      score += 9;
+    }
+
+    // 3) OBV 숨은 매집 다이버전스 (가격은 횡보/약세인데 OBV는 60일 고점권 상승)
+    const obvStart = Math.max(0, n - 70);
+    let obv = 0;
+    let obv60High = -Infinity, obv60Low = Infinity;
+    let obvAtStart40 = 0;
+    for (let i = obvStart + 1; i < n; i++) {
+      if (rows[i].close > rows[i - 1].close) obv += (rows[i].volume || 0);
+      else if (rows[i].close < rows[i - 1].close) obv -= (rows[i].volume || 0);
+      if (i === n - 40) obvAtStart40 = obv;
+      if (i >= n - 60) {
+        if (obv > obv60High) obv60High = obv;
+        if (obv < obv60Low) obv60Low = obv;
+      }
+    }
+    const obvPos = obv60High > obv60Low ? (obv - obv60Low) / (obv60High - obv60Low) : 0.5;
+    const priceChg40 = rows[n - 41] && rows[n - 41].close > 0 ? ((close / rows[n - 41].close) - 1) * 100 : 0;
+    const hasObvAccum = obv > obvAtStart40 && obvPos >= 0.78 && priceChg40 <= 12;
+    if (hasObvAccum) {
+      score += 16;
+      signals.push("OBV 숨은매집");
+    } else if (obv > obvAtStart40 && obvPos >= 0.65) {
+      score += 7;
+    }
+
+    // 4) 거래량 건조 (매집봉 이후 거래량 말라붙으며 바닥 지지)
+    const spikeAvgVol = accumBarCount > 0 ? spikeVolSum / accumBarCount : 0;
+    const isVolDry = (spikeAvgVol > 0 && vol5 <= spikeAvgVol * 0.35 && close >= boxLow60 * 1.02)
+      || (vol60 > 0 && vol5 <= vol60 * 0.65 && close >= ma20 * 0.96);
+    if (isVolDry) {
+      score += 12;
+      signals.push("거래량 건조·지지");
+    }
+
+    // 5) 이평선 밀집 수렴 & 224일선(장기선) 돌파·임박
+    const maVals = [ma20, ma60, ma120].filter((x) => x && x > 0);
+    const maSpread = maVals.length >= 2 ? ((Math.max(...maVals) - Math.min(...maVals)) / Math.min(...maVals)) * 100 : 99;
+    const isMaCoiled = maSpread <= 9.5;
+    if (isMaCoiled) {
+      score += 10;
+      signals.push(`이평 밀집(${maSpread.toFixed(1)}%)`);
+    }
+    const ratio224 = ma224 > 0 ? close / ma224 : 0;
+    const isNear224 = ratio224 >= 0.93 && ratio224 <= 1.12;
+    if (isNear224 && close >= ma20 * 0.97) {
+      score += 10;
+      signals.push(ratio224 >= 1.0 ? "224일선 안착" : "224일선 돌파임박");
+    }
+
+    // 6) 최근 15일 내 개미털기(Spring) 후 반등 보너스
+    let hadSpring = false;
+    for (let i = n - 15; i < n - 1; i++) {
+      if (rows[i].low < ma20 * 0.96 && rows[i].close < ma20) {
+        if (close >= ma20 * 1.005) { hadSpring = true; break; }
+      }
+    }
+    if (hadSpring && accumBarCount >= 1) {
+      score += 6;
+      signals.push("개미털기 반등");
+    }
+
+    // 최소 기준: 매집 흔적(매집봉 또는 OBV 숨은매집)이 반드시 1개 이상 있어야 통과
+    if (accumBarCount === 0 && !hasObvAccum) return null;
+    const finalScore = Math.min(100, Math.round(score));
+    if (finalScore < 55) return null;
+
+    // 최근 60일 거래량 가중 평균가 (세력 추정 평단가 VWAP60)
+    let pvSum = 0, vSum = 0;
+    for (let i = n - 60; i < n; i++) {
+      const tp = (rows[i].high + rows[i].low + rows[i].close) / 3;
+      const v = rows[i].volume || 0;
+      pvSum += tp * v;
+      vSum += v;
+    }
+    const estAvgPrice = vSum > 0 ? Math.round(pvSum / vSum) : Math.round(ma60);
+    const gapFromAvgPct = estAvgPrice > 0 ? Math.round(((close / estAvgPrice) - 1) * 1000) / 10 : 0;
+
+    // 매집 단계 판정
+    let phase = "BASE";
+    let phaseLabel = "🧱 공구리 바닥";
+    if (finalScore >= 75 && (isMaCoiled || isNear224) && close >= ma20 * 0.98) {
+      phase = "READY";
+      phaseLabel = "🔥 발사 임박";
+    } else if (accumBarCount >= 2 || (accumBarCount >= 1 && hasObvAccum)) {
+      phase = "ACCUM";
+      phaseLabel = "🧲 세력 매집중";
+    }
+
+    return {
+      code: meta.code,
+      name: meta.name,
+      market: meta.market,
+      closePrice: Math.round(close),
+      changeRate: meta.changeRate || 0,
+      marketCapEok: meta.marketCapEok || 0,
+      tradingValueEok: Math.round((meta.tradingValueEok || 0) * 10) / 10,
+      accumScore: finalScore,
+      phase,
+      phaseLabel,
+      accumBarCount,
+      maxVolRatio: Math.round(maxVolRatio * 10) / 10,
+      boxRange: Math.round(Math.min(boxRange40, boxRange60)),
+      pos52Pct: Math.round(pos52 * 100),
+      estAvgPrice,
+      gapFromAvgPct,
+      hasObvAccum,
+      isVolDry,
+      isMaCoiled,
+      isNear224,
+      signals: signals.slice(0, 5)
+    };
+  }
+
   function parseNxtInfo(ov) {
     if (!ov || typeof ov !== "object") return null;
     const price = parseNum(ov.overPrice);
@@ -3229,6 +3528,8 @@
   window.SwingEngine = {
     clearCache,
     fetchStockUniverse,
+    fetchAllKrxStocks,
+    analyzeWhaleAccumulation,
     searchAutocomplete,
     searchSingleStock,
     fetchBasicMeta,

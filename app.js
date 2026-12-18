@@ -12,6 +12,7 @@
     HOLD: "jib_holdings_v1",
     JOURNAL: "jib_journal_v1",
     SCAN: "jib_last_scan_v1",
+    WHALE: "jib_whale_scan_v1",
     PREFS: "jib_prefs_v1"
   };
 
@@ -35,6 +36,9 @@
     currentTf: "day",
     scanning: false,
     cancelled: false,
+    whaleResults: [],
+    whaleScanning: false,
+    whaleCancelled: false,
     currentTab: "home",
     sectorData: { industries: [], themes: [] },
     leadingSectorMap: new Map(),
@@ -1633,6 +1637,190 @@
   }
 
   // ------------------------------------------------------------------
+  // 🕵️ 전종목 작전주 · 세력 매집 차트 스캐너 (거래대금·시총 완전 무시)
+  // ------------------------------------------------------------------
+  function setWhaleProgress(pct, text) {
+    const bar = document.getElementById("whaleProgBar");
+    const txt = document.getElementById("whaleProgText");
+    if (bar) bar.style.width = `${pct}%`;
+    if (txt) txt.textContent = text;
+  }
+
+  function renderWhaleResults() {
+    const box = document.getElementById("whaleResultBox");
+    const bar = document.getElementById("whaleResultToolbar");
+    const lbl = document.getElementById("whaleCountLbl");
+    if (!box) return;
+    const all = state.whaleResults || [];
+    if (!all.length) {
+      if (bar) bar.style.display = "none";
+      box.innerHTML = "";
+      return;
+    }
+    if (bar) bar.style.display = "flex";
+    const flt = (document.getElementById("selWhaleFilter") && document.getElementById("selWhaleFilter").value) || "ALL";
+    const q = ((document.getElementById("inpWhaleSearch") && document.getElementById("inpWhaleSearch").value) || "").trim().toLowerCase();
+
+    let list = all.filter((x) => {
+      if (flt === "READY" && x.phase !== "READY") return false;
+      if (flt === "BAR2" && x.accumBarCount < 2) return false;
+      if (flt === "NEAR_AVG" && Math.abs(x.gapFromAvgPct) > 5.0) return false;
+      if (q && !x.name.toLowerCase().includes(q) && !x.code.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    list.sort((a, b) => b.accumScore - a.accumScore || b.accumBarCount - a.accumBarCount);
+
+    if (lbl) lbl.textContent = `포착 ${list.length}종목 (전체 ${all.length}건)`;
+    if (!list.length) {
+      box.innerHTML = `<div class="empty-box" style="padding:14px 8px; font-size:12px;">선택한 필터에 맞는 매집 종목이 없습니다.</div>`;
+      return;
+    }
+
+    const showList = list.slice(0, 60);
+    box.innerHTML = showList.map((x) => {
+      const chgCls = x.changeRate > 0 ? "up" : x.changeRate < 0 ? "down" : "";
+      const chgStr = `${x.changeRate >= 0 ? "+" : ""}${x.changeRate.toFixed(2)}%`;
+      const gapStr = `${x.gapFromAvgPct >= 0 ? "+" : ""}${x.gapFromAvgPct.toFixed(1)}%`;
+      const mcapStr = x.marketCapEok >= 10000 ? `${(x.marketCapEok / 10000).toFixed(1)}조` : `${Math.round(x.marketCapEok).toLocaleString()}억`;
+      const tvalStr = x.tradingValueEok >= 1 ? `${x.tradingValueEok.toFixed(1)}억` : `${Math.round(x.tradingValueEok * 100)}백만`;
+      const tags = (x.signals || []).map((s) => `<span class="tag tag-strat">${s}</span>`).join("");
+      return `
+        <div class="whale-item" data-wcode="${x.code}">
+          <div class="whale-item-top">
+            <div style="display:flex; align-items:center; gap:5px; min-width:0;">
+              <span class="whale-phase ${x.phase}">${x.phaseLabel}</span>
+              <b style="font-size:13.5px; color:#0F172A; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${x.name}</b>
+              <span style="font-size:10.5px; color:#64748B;">${x.code}</span>
+            </div>
+            <span style="font-size:12px; font-weight:900; color:#6D28D9; white-space:nowrap;">${x.accumScore}점</span>
+          </div>
+          <div class="row" style="justify-content:space-between; font-size:11.5px; margin-bottom:4px;">
+            <span><b>${x.closePrice.toLocaleString()}원</b> <span class="${chgCls}" style="font-weight:700;">${chgStr}</span></span>
+            <span style="color:#475569; font-size:11px;">시총 ${mcapStr} · 대금 ${tvalStr}</span>
+          </div>
+          <div style="font-size:11px; color:#5B21B6; font-weight:700; margin-bottom:5px;">
+            🎯 세력 추정평단 ${x.estAvgPrice.toLocaleString()}원 (괴리 ${gapStr}) · 연중위치 ${x.pos52Pct}%
+          </div>
+          <div class="sc-meta">${tags}</div>
+        </div>
+      `;
+    }).join("") + (list.length > 60 ? `<div style="text-align:center; font-size:11px; color:#64748B; padding:6px;">상위 60종목 표시 중 (검색어로 추가 조회 가능)</div>` : "");
+
+    box.querySelectorAll(".whale-item").forEach((el) => {
+      el.addEventListener("click", () => openStockByCode(el.dataset.wcode));
+    });
+  }
+
+  function restoreWhaleSnapshot() {
+    const snap = lsLoad(LS_KEYS.WHALE, null);
+    if (!snap || !Array.isArray(snap.items) || !snap.items.length) return;
+    state.whaleResults = snap.items;
+    setWhaleProgress(100, `최근 전종목 스캔 ${snap.savedAt} · ${snap.items.length}종목 포착`);
+    renderWhaleResults();
+  }
+
+  async function startWhaleScan() {
+    if (state.whaleScanning || state.scanning) {
+      alert("이미 다른 스캔이 진행 중입니다. 완료 후 시도해 주세요.");
+      return;
+    }
+    state.whaleScanning = true;
+    state.whaleCancelled = false;
+    state.whaleResults = [];
+    renderWhaleResults();
+
+    const btnStart = document.getElementById("btnWhaleScan");
+    const btnStop = document.getElementById("btnWhaleStop");
+    if (btnStart) btnStart.disabled = true;
+    if (btnStop) btnStop.style.display = "inline-block";
+
+    try {
+      const mVal = (document.getElementById("selWhaleMarket") && document.getElementById("selWhaleMarket").value) || "ALL";
+      const markets = mVal === "ALL" ? ["KOSPI", "KOSDAQ"] : [mVal];
+      const excludePreferred = document.getElementById("chkExclPref") ? document.getElementById("chkExclPref").checked : true;
+
+      setWhaleProgress(3, "코스피·코스닥 전종목 목록 수집 중 (시총·거래대금 무시)...");
+      const allStocks = await window.SwingEngine.fetchAllKrxStocks({
+        markets,
+        excludePreferred,
+        onProgress: (mkt, cnt) => setWhaleProgress(5, `${mkt} 전종목 수집 중... (현재 ${cnt.toLocaleString()}종목)`),
+        isCancelled: () => state.whaleCancelled
+      });
+
+      if (state.whaleCancelled) {
+        setWhaleProgress(0, "전종목 스캔 중지됨");
+        return;
+      }
+      if (!allStocks.length) {
+        setWhaleProgress(0, "전종목 목록을 불러오지 못했습니다.");
+        return;
+      }
+
+      const total = allStocks.length;
+      setWhaleProgress(10, `총 ${total.toLocaleString()}종목 전수 차트 매집 스캔 시작...`);
+
+      let lastRenderCount = 0;
+      let lastRenderTs = Date.now();
+
+      await window.SwingEngine.runPool(
+        allStocks,
+        16,
+        async (meta) => {
+          const rows = await window.SwingEngine.fetchOhlcv(meta.code, 360);
+          if (!rows || rows.length < 70) return null;
+          const hit = window.SwingEngine.analyzeWhaleAccumulation(meta, rows);
+          if (hit) {
+            state.whaleResults.push(hit);
+          }
+          return null;
+        },
+        (done, tot) => {
+          const pct = 10 + Math.round((done / tot) * 89);
+          setWhaleProgress(pct, `전종목 스캔 (${done.toLocaleString()}/${tot.toLocaleString()}) · 포착 ${state.whaleResults.length}종목`);
+          const now = Date.now();
+          if (state.whaleResults.length !== lastRenderCount && (now - lastRenderTs > 900 || done === tot)) {
+            lastRenderCount = state.whaleResults.length;
+            lastRenderTs = now;
+            renderWhaleResults();
+          }
+        },
+        () => state.whaleCancelled
+      );
+
+      state.whaleResults.sort((a, b) => b.accumScore - a.accumScore || b.accumBarCount - a.accumBarCount);
+      const savedAt = new Date().toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+      lsSave(LS_KEYS.WHALE, { savedAt, items: state.whaleResults.slice(0, 200) });
+      renderWhaleResults();
+
+      if (state.whaleCancelled) {
+        setWhaleProgress(100, `중지됨 · 지금까지 포착 ${state.whaleResults.length}종목 저장`);
+      } else {
+        setWhaleProgress(100, `완료! 전종목 ${total.toLocaleString()}개 중 세력 매집 ${state.whaleResults.length}종목 포착`);
+      }
+    } catch (e) {
+      alert("전종목 매집 스캔 오류: " + e.message);
+      setWhaleProgress(0, "오류 발생");
+    } finally {
+      state.whaleScanning = false;
+      if (btnStart) btnStart.disabled = false;
+      if (btnStop) btnStop.style.display = "none";
+    }
+  }
+
+  if (document.getElementById("btnWhaleScan")) {
+    document.getElementById("btnWhaleScan").addEventListener("click", startWhaleScan);
+  }
+  if (document.getElementById("btnWhaleStop")) {
+    document.getElementById("btnWhaleStop").addEventListener("click", () => { state.whaleCancelled = true; });
+  }
+  if (document.getElementById("selWhaleFilter")) {
+    document.getElementById("selWhaleFilter").addEventListener("change", renderWhaleResults);
+  }
+  if (document.getElementById("inpWhaleSearch")) {
+    document.getElementById("inpWhaleSearch").addEventListener("input", renderWhaleResults);
+  }
+
+  // ------------------------------------------------------------------
   // 실시간 필터 & 추천 리스트 렌더링 (⭐ 즐겨찾기 버튼 포함)
   // ------------------------------------------------------------------
   document.getElementById("btnToggleFilter").addEventListener("click", (e) => {
@@ -2773,6 +2961,7 @@
   // 초기화 실행
   restorePrefs();
   restoreScanSnapshot();
+  restoreWhaleSnapshot();
   renderWatchAndHoldings();
   refreshMarketSignals();
   refreshLeadingSectors();

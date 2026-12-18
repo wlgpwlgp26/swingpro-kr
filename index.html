@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>LDH투자 · 국내 스윙</title>
-  <link rel="stylesheet" href="style.css?v=36" />
+  <link rel="stylesheet" href="style.css?v=37" />
 </head>
 <body>
   <!-- LDH투자 MTS 스타일 딥 네이비 상단 헤더 -->
   <header class="app-header">
     <div class="row" style="gap:7px;">
       <span class="kis-brand"><span class="kis-mark">LDH</span>LDH투자</span>
-      <span class="ver-pill">v3.0</span>
+      <span class="ver-pill">v3.1</span>
       <span id="hdrDateText">실시간</span>
     </div>
     <div class="row" style="gap:5px;">
@@ -112,6 +112,52 @@
         <div class="prog-bar" id="progBar"></div>
         <div class="prog-text" id="progText">대기 중</div>
       </div>
+    </div>
+
+    <!-- 🕵️ 전종목 작전주 · 세력 매집 차트 스캐너 (거래대금·시총 무시) -->
+    <div class="card whale-card" id="whaleScannerCard">
+      <div class="card-title" style="margin-bottom:6px;">
+        <span style="display:inline-flex; align-items:center; gap:5px;">
+          <span>🕵️ 전종목 세력 매집 스캐너</span>
+          <button class="help-btn" data-guide="whale_scanner" title="세력 매집 스캐너 원리">?</button>
+        </span>
+        <span class="whale-pill">시총·거래대금 무시</span>
+      </div>
+      <div style="font-size:11.5px; color:#64748B; margin-bottom:8px; line-height:1.45;">
+        코스피·코스닥 <b>전종목</b>의 일봉 차트를 스캔해 바닥 공구리·매집봉·OBV 숨은매집 종목을 실시간 포착합니다.
+      </div>
+      <div class="form-grid" style="margin-bottom:8px;">
+        <div class="field">
+          <label>스캔 시장</label>
+          <select id="selWhaleMarket">
+            <option value="ALL">코스피 + 코스닥 전종목</option>
+            <option value="KOSDAQ">코스닥 전종목</option>
+            <option value="KOSPI">코스피 전종목</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>포착 필터</label>
+          <select id="selWhaleFilter">
+            <option value="ALL">전체 매집주 (55점+)</option>
+            <option value="READY">🔥 발사 임박만 (75점+)</option>
+            <option value="BAR2">📊 매집봉 2회 이상만</option>
+            <option value="NEAR_AVG">🎯 세력평단 근접 (±5%)</option>
+          </select>
+        </div>
+      </div>
+      <div class="row" style="gap:6px;">
+        <button class="btn whale-btn" id="btnWhaleScan" style="flex:1;">🕵️ 전종목 매집 스캔 시작</button>
+        <button class="btn btn-danger" id="btnWhaleStop" style="display:none; white-space:nowrap;">중지</button>
+      </div>
+      <div class="prog-wrap" style="margin-top:8px;">
+        <div class="prog-bar whale-prog" id="whaleProgBar"></div>
+        <div class="prog-text" id="whaleProgText">대기 중 (시총·거래대금 제한 없음)</div>
+      </div>
+      <div id="whaleResultToolbar" class="row" style="display:none; justify-content:space-between; margin-top:10px; gap:6px;">
+        <span id="whaleCountLbl" style="font-size:12px; font-weight:800; color:#4C1D95;">포착 0종목</span>
+        <input type="text" id="inpWhaleSearch" placeholder="포착 종목 검색" style="width:130px; padding:4px 8px; font-size:11.5px;" />
+      </div>
+      <div id="whaleResultBox" style="margin-top:8px;"></div>
     </div>
 
     <!-- 오늘의 주도 섹터 / 테마 TOP 6 -->
@@ -540,9 +586,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=36"></script>
-  <script src="engine.js?v=36"></script>
-  <script src="chart.js?v=36"></script>
-  <script src="app.js?v=36"></script>
+  <script src="guides.js?v=37"></script>
+  <script src="engine.js?v=37"></script>
+  <script src="chart.js?v=37"></script>
+  <script src="app.js?v=37"></script>
 </body>
 </html>

@@ -1502,3 +1502,79 @@ body.dark .btn-primary {
   height: 20px;
   font-size: 10.5px;
 }
+
+/* 🕵️ 전종목 작전주 · 세력 매집 스캐너 */
+.whale-card {
+  border: 1.5px solid #DDD6FE !important;
+  border-left: 4px solid #6D28D9 !important;
+}
+.whale-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #5B21B6;
+  background: #F5F3FF;
+  border: 1px solid #DDD6FE;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.whale-btn {
+  background: linear-gradient(135deg, #5B21B6 0%, #3B0764 100%) !important;
+  color: #FFFFFF !important;
+  border: none !important;
+  font-weight: 800;
+}
+.whale-btn:disabled {
+  opacity: 0.6;
+}
+.whale-prog {
+  background: linear-gradient(90deg, #7C3AED 0%, #EC4899 100%) !important;
+}
+.whale-item {
+  background: #FAF5FF;
+  border: 1px solid #E9D5FF;
+  border-radius: 10px;
+  padding: 9px 10px;
+  margin-bottom: 7px;
+  cursor: pointer;
+}
+.whale-item:active {
+  transform: scale(0.99);
+}
+.whale-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.whale-phase {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+.whale-phase.READY {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+.whale-phase.ACCUM {
+  background: #EDE9FE;
+  color: #5B21B6;
+}
+.whale-phase.BASE {
+  background: #E0F2FE;
+  color: #0369A1;
+}
+body.dark .whale-card {
+  border-color: #3B2F63 !important;
+  border-left-color: #8B5CF6 !important;
+}
+body.dark .whale-pill {
+  background: #231942;
+  color: #C4B5FD;
+  border-color: #4C1D95;
+}
+body.dark .whale-item {
+  background: #17152B;
+  border-color: #312E59;
+}
