@@ -378,6 +378,35 @@
         ctx.fillText(Math.round(val).toLocaleString(), padL + plotW + 6, y + 3);
       }
 
+      // 0) [매수·매도] 칩 ON 시: 조정 가능 위치(눌림목 밴드)를 캔들 뒤쪽 배경에만 연하게 표시 (차트 가림 제거)
+      if (this.showSignals && this.timeframe === "day" && this.chartSignals) {
+        const pz = this.chartSignals.pullbackZone;
+        if (pz && pz.top > pz.bottom && pz.top >= yMin && pz.bottom <= yMax) {
+          const yTop = Math.max(padT, yPrice(pz.top));
+          const yBot = Math.min(padT + priceH, yPrice(pz.bottom));
+          const bandX = padL + plotW * 0.68;
+          const bandW = plotW * 0.32;
+          ctx.fillStyle = isDark ? "rgba(16, 185, 129, 0.10)" : "rgba(16, 185, 129, 0.08)";
+          ctx.fillRect(bandX, yTop, bandW, Math.max(3, yBot - yTop));
+          ctx.strokeStyle = isDark ? "rgba(52, 211, 153, 0.42)" : "rgba(5, 150, 105, 0.36)";
+          ctx.lineWidth = 0.9;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(bandX, yTop); ctx.lineTo(padL + plotW, yTop);
+          ctx.moveTo(bandX, yBot); ctx.lineTo(padL + plotW, yBot);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          // 우측 가격축 경계에 얇은 녹색 가이드 막대 표시
+          ctx.fillStyle = "#10B981";
+          ctx.fillRect(padL + plotW - 2, yTop, 3, Math.max(3, yBot - yTop));
+          // 텍스트 라벨은 캔들 영역 밖(최상단 여백)에 표시해 차트를 가리지 않음
+          ctx.fillStyle = isDark ? "#34D399" : "#047857";
+          ctx.font = "bold 9.5px sans-serif";
+          ctx.textAlign = "left";
+          ctx.fillText(`● 조정가능 ${pz.bottom.toLocaleString()}~${pz.top.toLocaleString()}`, padL + 2, 11);
+        }
+      }
+
       // 1) 일목균형표 구름대 (현재 + 미래 26봉 선행 구름대!)
       if (this.showCloud) {
         const drawCloudSeg = (x0, a0, b0, x1, a1, b1, isFuture) => {
@@ -673,32 +702,8 @@
         }
       }
 
-      // 6-A3) [매수·매도] 칩 ON 시: 조정 가능 위치(눌림목 밴드) + 차트 매수(▲) / 매도(▼) 화살표!
+      // 6-A3) [매수·매도] 칩 ON 시: 차트 매수(▲) / 매도(▼) 화살표!
       if (this.showSignals && this.timeframe === "day" && this.chartSignals) {
-        const pz = this.chartSignals.pullbackZone;
-        if (pz && pz.top > pz.bottom && pz.top >= yMin && pz.bottom <= yMax) {
-          const yTop = Math.max(padT, yPrice(pz.top));
-          const yBot = Math.min(padT + priceH, yPrice(pz.bottom));
-          const bandX = padL + plotW * 0.45;
-          const bandW = plotW * 0.55;
-          ctx.fillStyle = "rgba(16, 185, 129, 0.14)";
-          ctx.fillRect(bandX, yTop, bandW, Math.max(4, yBot - yTop));
-          ctx.strokeStyle = "rgba(5, 150, 105, 0.55)";
-          ctx.lineWidth = 1;
-          ctx.setLineDash([3, 2]);
-          ctx.beginPath();
-          ctx.moveTo(bandX, yTop); ctx.lineTo(padL + plotW, yTop);
-          ctx.moveTo(bandX, yBot); ctx.lineTo(padL + plotW, yBot);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.fillStyle = "rgba(236, 253, 245, 0.94)";
-          ctx.fillRect(bandX + 3, yTop + 1, 138, 12);
-          ctx.fillStyle = "#047857";
-          ctx.font = "bold 9px sans-serif";
-          ctx.textAlign = "left";
-          ctx.fillText(`조정가능 ${pz.bottom.toLocaleString()}~${pz.top.toLocaleString()}`, bandX + 5, yTop + 10);
-        }
-
         const sigs = this.chartSignals.markers || [];
         ctx.textAlign = "center";
         for (const s of sigs) {
