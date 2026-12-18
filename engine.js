@@ -728,8 +728,9 @@
 
     const ind = {
       ma5: sma(close, 5), ma10: sma(close, 10), ma20: sma(close, 20),
-      ma50: sma(close, 50), ma60: sma(close, 60), ma120: sma(close, 120),
-      ma150: sma(close, 150), ma200: sma(close, 200),
+      ma50: sma(close, 50), ma60: sma(close, 60), ma112: sma(close, 112),
+      ma120: sma(close, 120), ma150: sma(close, 150), ma200: sma(close, 200),
+      ma224: sma(close, 224),
       volMa20: sma(vol, 20), volMa50: sma(vol, 50)
     };
 
@@ -1299,8 +1300,10 @@
     const ma20 = ind.ma20[i] ?? close;
     const ma50 = ind.ma50[i] ?? ma20;
     const ma60 = ind.ma60[i] ?? ma50;
+    const ma112 = ind.ma112[i] ?? ma60;
     const ma150 = ind.ma150[i] ?? ma60;
     const ma200 = ind.ma200[i] ?? ma150;
+    const ma224 = ind.ma224[i] ?? ma200;
     const ma200Prev20 = ind.ma200[Math.max(0, i - 20)] ?? ind.ma60[Math.max(0, i - 20)] ?? ma200;
     const ma200Rising = ma200 > ma200Prev20;
 
@@ -1536,6 +1539,47 @@
     const isNearHigh52 = distHigh >= -7.0 && rsRating >= 75 && stage === 2 && weeklyBull;
     const isRsAccel = ret1m >= 10 && ret1m > ret3m * 0.55;
 
+    // ⑥ 🐉 주식단테 — 밥그릇 3번 자리 (224일 장기이평선 돌파·안착 + 이전 바닥 매집 이력)
+    let isDanteBowl = false;
+    if (n >= 120 && ma224 > 0) {
+      let below224Days = 0;
+      const bStart = Math.max(0, n - 120);
+      for (let k = bStart; k < n - 15; k++) {
+        const m224k = ind.ma224[k] || ind.ma200[k] || ind.ma112[k];
+        if (m224k && rows[k].close < m224k) below224Days++;
+      }
+      const nearOrAbove224 = close >= ma224 * 0.97 && close <= ma224 * 1.14;
+      const broke224 = (close > ma224 && prev.close <= ma224 * 1.02 && volR >= 1.4) || (close >= ma224 && close > ma20 && ma20 >= ma112 * 0.96);
+      isDanteBowl = below224Days >= 20 && nearOrAbove224 && broke224 && close > ma20 * 0.98;
+    }
+
+    // ⑦ ⚡ AP투자연구소(김용재) — 거래대금 300억+ 주도주 & 5일선 급등 눌림/돌파
+    const dayRetNow = prev.close > 0 ? ((close / prev.close) - 1) * 100 : 0;
+    const isApLeader = tvalEok >= 300 && close >= ma5 * 0.985 && ma5 > ma20 &&
+      ((Math.abs(close - ma5) / ma5 <= 0.035 && close > last.open) || (dayRetNow >= 4.5 && volR >= 1.8 && dcr >= 0.65)) &&
+      (ind.rsi14[i] ?? 50) >= 48 && (ind.rsi14[i] ?? 50) <= 75;
+
+    // ⑧ 🧊 큐브스테이션 — 기준봉(장대양봉+거래량 2.5배+) 출현 후 중심선(50%) 지지 매물소화 눌림목
+    let isCubeBase = false, cubeMidPrice = 0;
+    if (n >= 25) {
+      for (let k = n - 3; k >= Math.max(1, n - 15); k--) {
+        const bk = rows[k], bp = rows[k - 1];
+        const bRet = bp.close > 0 ? ((bk.close / bp.close) - 1) * 100 : 0;
+        const bVr = ind.volRatio20[k] || 0;
+        if (bRet >= 7.5 && bk.close > bk.open && bVr >= 2.3) {
+          const midP = (bk.open + bk.close) / 2;
+          let avgV3c = 0;
+          for (let j = n - 3; j < n; j++) avgV3c += rows[j].volume;
+          avgV3c /= 3;
+          if (close >= midP * 0.985 && close <= bk.high * 1.04 && avgV3c < bk.volume * 0.48) {
+            isCubeBase = true;
+            cubeMidPrice = roundKrxPrice(midP);
+            break;
+          }
+        }
+      }
+    }
+
     // 기타 지표
     const maAlignedShort = close > ma20 && ma5 > ma20 && ma20 > ma60;
     const aboveCloud = close > (ind.cloudTop[i] ?? ma60);
@@ -1566,6 +1610,9 @@
     let patternScore = 0;
     if (isVcp) { patternScore += 10; badges.push("VCP응축"); pos.push(`VCP 수축 포착 (${vcpC[0]}%→${vcpC[1]}%→${vcpC[2]}%)`); }
     if (isIgnitionBar) { patternScore += 9; badges.push("🔥시동봉"); pos.push(`시동봉 포착 (5일 거래량 건조 후 ${volR.toFixed(1)}배 양봉 첫 시동)`); }
+    if (isDanteBowl) { patternScore += 6; badges.push("🐉단테밥그릇"); pos.push(`단테 밥그릇 3번 자리 (224일선 ${Math.round(ma224).toLocaleString()}원 돌파·안착)`); }
+    if (isCubeBase) { patternScore += 6; badges.push("🧊큐브기준봉"); pos.push(`큐브스테이션 기준봉 중심선(${cubeMidPrice.toLocaleString()}원) 지지 매물소화`); }
+    if (isApLeader) { patternScore += 5; badges.push("⚡AP주도"); pos.push(`AP투자 스타일 5일선 주도주 (거래대금 ${Math.round(tvalEok).toLocaleString()}억)`); }
     if (isPocketPivot) { patternScore += 9; badges.push("포켓피벗"); pos.push(`포켓 피벗 조기 돌파 (거래량 ${volR.toFixed(1)}배 · 종가강도 ${Math.round(dcr * 100)}%)`); }
     if (isHighTightFlag) { patternScore += 9; badges.push("HTF깃발"); pos.push(`하이 타이트 플래그 (45일 +${htfRallyPct}% 급등 후 타이트 응축)`); }
     if (isBbSqueeze) { patternScore += 5; badges.push("볼린저스퀴즈"); pos.push("볼린저밴드 변동성 스퀴즈(응축)"); }
@@ -1688,6 +1735,19 @@
     const isMineFree = mineRisks.length === 0;
     fundScore = Math.min(10, fundScore);
 
+    // ⑨ 🏛️ 김영익 교수 — 거시 저평가 우량주 (저PER/저PBR 흑자 + 200일선 부근 바닥 탈출)
+    const ma20Prev5 = ind.ma20[Math.max(0, i - 5)] ?? ma20;
+    const disp200 = ma200 > 0 ? ((close / ma200) - 1) * 100 : 0;
+    const hasValueMetric = fundamental && fundamental.isProfitable === true &&
+      ((fundamental.per !== null && fundamental.per > 0 && fundamental.per <= 15) ||
+       (fundamental.pbr !== null && fundamental.pbr > 0 && fundamental.pbr <= 1.2));
+    const isKimValue = isMineFree && hasValueMetric && disp200 >= -12 && disp200 <= 12 && close >= ma20 && ma20 >= ma20Prev5 * 0.995;
+    if (isKimValue) {
+      fundScore = Math.min(10, fundScore + 2.5);
+      badges.push("🏛️김영익가치");
+      pos.push(`김영익 저평가 가치 전환 (저PER·저PBR 우량 + 200일선 이격 ${disp200 >= 0 ? "+" : ""}${disp200.toFixed(1)}%)`);
+    }
+
     const totalScore = Math.round((trendScore + patternScore + momentumScore + supplyScore + fundScore) * 10) / 10;
     const grade = totalScore >= 80 ? "S" : totalScore >= 68 ? "A" : totalScore >= 55 ? "B" : totalScore >= 42 ? "C" : "D";
 
@@ -1746,6 +1806,7 @@
       isVcp, vcpContractions: vcpC, vcpDry, vcpPivot, vcpWaves,
       isPocketPivot, isHighTightFlag, htfRallyPct,
       isIgnitionBar, isStealthAccum, isNearHigh52, isRsAccel, isTurnaround,
+      isDanteBowl, isApLeader, isCubeBase, cubeMidPrice, isKimValue,
       isObvBreakout, isRsiBullDiv, dcr, disp20,
       weeklyBull, weekly, leadingSector, instMcapPct,
       mineRisks, isMineFree, priceAction,

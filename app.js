@@ -100,6 +100,8 @@
       isPocketPivot: r.isPocketPivot, isHighTightFlag: r.isHighTightFlag,
       isIgnitionBar: r.isIgnitionBar, isStealthAccum: r.isStealthAccum,
       isNearHigh52: r.isNearHigh52, isTurnaround: r.isTurnaround,
+      isDanteBowl: r.isDanteBowl, isApLeader: r.isApLeader,
+      isCubeBase: r.isCubeBase, isKimValue: r.isKimValue,
       isObvBreakout: r.isObvBreakout, isRsiBullDiv: r.isRsiBullDiv,
       weeklyBull: r.weeklyBull, leadingSector: r.leadingSector, instMcapPct: r.instMcapPct,
       isMineFree: r.isMineFree, mineRisks: r.mineRisks,
@@ -1630,7 +1632,7 @@
     e.target.textContent = open ? "🎯 필터 ▼" : "🎯 필터 ▲";
   });
 
-  ["selStrategy", "rngScore", "fltMinervini", "fltStage2", "fltRs70", "fltVcp", "fltSqueeze", "fltDoubleBuy", "fltCloud", "fltPocket", "fltHtf", "fltWeekly", "fltObv", "fltSector", "fltMineFree", "fltIgnition", "fltStealth", "fltHigh52", "fltTurnaround", "inpListSearch", "selSort"].forEach((id) => {
+  ["selStrategy", "rngScore", "fltMinervini", "fltStage2", "fltRs70", "fltVcp", "fltSqueeze", "fltDoubleBuy", "fltCloud", "fltPocket", "fltHtf", "fltWeekly", "fltObv", "fltSector", "fltMineFree", "fltIgnition", "fltStealth", "fltHigh52", "fltTurnaround", "fltDante", "fltAp", "fltCube", "fltKim", "inpListSearch", "selSort"].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener("input", () => {
@@ -1644,7 +1646,7 @@
     document.getElementById("selStrategy").value = "ALL";
     document.getElementById("rngScore").value = "0";
     document.getElementById("lblMinScore").textContent = "최소 종합점수: 0점";
-    ["fltMinervini", "fltStage2", "fltRs70", "fltVcp", "fltSqueeze", "fltDoubleBuy", "fltCloud", "fltPocket", "fltHtf", "fltWeekly", "fltObv", "fltSector", "fltMineFree", "fltIgnition", "fltStealth", "fltHigh52", "fltTurnaround"].forEach((id) => {
+    ["fltMinervini", "fltStage2", "fltRs70", "fltVcp", "fltSqueeze", "fltDoubleBuy", "fltCloud", "fltPocket", "fltHtf", "fltWeekly", "fltObv", "fltSector", "fltMineFree", "fltIgnition", "fltStealth", "fltHigh52", "fltTurnaround", "fltDante", "fltAp", "fltCube", "fltKim"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.checked = false;
     });
@@ -1994,6 +1996,10 @@
       if (strat === "VCP" && !r.isVcp) return false;
       if (strat === "EP" && !r.isEp) return false;
       if (strat === "TREND" && r.strategyType !== "추세지속") return false;
+      if (strat === "DANTE" && !r.isDanteBowl) return false;
+      if (strat === "AP" && !r.isApLeader) return false;
+      if (strat === "CUBE" && !r.isCubeBase) return false;
+      if (strat === "KIM" && !r.isKimValue) return false;
       if (document.getElementById("fltMinervini").checked && r.minerviniPassed < 6) return false;
       if (document.getElementById("fltStage2").checked && r.stage !== 2) return false;
       if (document.getElementById("fltRs70").checked && r.rsRating < 70) return false;
@@ -2013,6 +2019,10 @@
       if (document.getElementById("fltStealth").checked && !r.isStealthAccum) return false;
       if (document.getElementById("fltHigh52").checked && !r.isNearHigh52) return false;
       if (document.getElementById("fltTurnaround").checked && !r.isTurnaround) return false;
+      if (document.getElementById("fltDante").checked && !r.isDanteBowl) return false;
+      if (document.getElementById("fltAp").checked && !r.isApLeader) return false;
+      if (document.getElementById("fltCube").checked && !r.isCubeBase) return false;
+      if (document.getElementById("fltKim").checked && !r.isKimValue) return false;
       return true;
     });
 
