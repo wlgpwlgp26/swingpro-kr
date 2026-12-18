@@ -104,6 +104,7 @@
       isCubeBase: r.isCubeBase, isKimValue: r.isKimValue,
       isObvBreakout: r.isObvBreakout, isRsiBullDiv: r.isRsiBullDiv,
       weeklyBull: r.weeklyBull, leadingSector: r.leadingSector, instMcapPct: r.instMcapPct,
+      isRealDoubleBuy: r.isRealDoubleBuy, isConsecDoubleBuy: r.isConsecDoubleBuy,
       isMineFree: r.isMineFree, mineRisks: r.mineRisks,
       aboveCloud: r.aboveCloud, tradingValueEok: r.tradingValueEok,
       tradePlan: r.tradePlan,
@@ -1641,7 +1642,7 @@
     e.target.textContent = open ? "🎯 필터 ▼" : "🎯 필터 ▲";
   });
 
-  ["selStrategy", "rngScore", "fltMinervini", "fltStage2", "fltRs70", "fltVcp", "fltSqueeze", "fltDoubleBuy", "fltCloud", "fltPocket", "fltHtf", "fltWeekly", "fltObv", "fltSector", "fltMineFree", "fltIgnition", "fltStealth", "fltHigh52", "fltTurnaround", "fltDante", "fltAp", "fltCube", "fltKim", "inpListSearch", "selSort"].forEach((id) => {
+  ["selStrategy", "rngScore", "chkEliteOnly", "fltRealDouble", "fltBreakIgn", "fltPullbackBase", "fltVcpHigh", "fltDante", "fltStrongTrend", "fltSector", "fltSafeValue", "inpListSearch", "selSort"].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener("input", () => {
@@ -1655,7 +1656,7 @@
     document.getElementById("selStrategy").value = "ALL";
     document.getElementById("rngScore").value = "0";
     document.getElementById("lblMinScore").textContent = "최소 종합점수: 0점";
-    ["fltMinervini", "fltStage2", "fltRs70", "fltVcp", "fltSqueeze", "fltDoubleBuy", "fltCloud", "fltPocket", "fltHtf", "fltWeekly", "fltObv", "fltSector", "fltMineFree", "fltIgnition", "fltStealth", "fltHigh52", "fltTurnaround", "fltDante", "fltAp", "fltCube", "fltKim"].forEach((id) => {
+    ["fltRealDouble", "fltBreakIgn", "fltPullbackBase", "fltVcpHigh", "fltDante", "fltStrongTrend", "fltSector", "fltSafeValue"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.checked = false;
     });
@@ -1665,11 +1666,12 @@
 
   document.getElementById("btnResetFlt").addEventListener("click", () => {
     resetAllFilterInputs();
+    if (document.getElementById("chkEliteOnly")) document.getElementById("chkEliteOnly").checked = true;
     document.querySelectorAll(".preset-pill").forEach((p) => p.classList.toggle("active", p.dataset.preset === "ALL"));
     applyFilters();
   });
 
-  // ⚡ 고수 조건 원클릭 프리셋
+  // ⚡ 핵심 6대 원클릭 프리셋
   document.querySelectorAll(".preset-pill").forEach((pill) => {
     pill.addEventListener("click", () => {
       document.querySelectorAll(".preset-pill").forEach((p) => p.classList.remove("active"));
@@ -1677,15 +1679,11 @@
       resetAllFilterInputs();
       const pr = pill.dataset.preset;
       state.activePreset = pr;
-      if (pr === "PULLBACK") {
-        document.getElementById("selStrategy").value = "PULLBACK";
-        document.getElementById("fltStage2").checked = true;
-      } else if (pr === "STEALTH") {
-        document.getElementById("fltStealth").checked = true;
-      } else if (pr === "TURNAROUND") {
-        document.getElementById("fltMineFree").checked = true;
-        document.getElementById("fltTurnaround").checked = true;
-      }
+      if (pr === "REAL_DOUBLE") document.getElementById("fltRealDouble").checked = true;
+      else if (pr === "BREAK_IGN") document.getElementById("fltBreakIgn").checked = true;
+      else if (pr === "PULLBACK") document.getElementById("fltPullbackBase").checked = true;
+      else if (pr === "VCP_HIGH") document.getElementById("fltVcpHigh").checked = true;
+      else if (pr === "SAFE_VAL") document.getElementById("fltSafeValue").checked = true;
       applyFilters();
     });
   });
@@ -1992,46 +1990,31 @@
     const kw = document.getElementById("inpListSearch").value.trim().toLowerCase();
     const sortBy = document.getElementById("selSort").value;
 
+    const eliteOnly = document.getElementById("chkEliteOnly") && document.getElementById("chkEliteOnly").checked;
+    const isBreakGroup = (r) => r.isIgnitionBar || r.isPocketPivot || r.isApLeader || r.strategyType === "돌파형" || r.strategyType === "VCP돌파";
+    const isPullGroup = (r) => r.strategyType === "눌림목형" || r.isCubeBase;
+    const isVcpGroup = (r) => r.isVcp || r.isHighTightFlag || r.isNearHigh52;
+    const isTrendGroup = (r) => r.stage === 2 && r.rsRating >= 70 && (r.weeklyBull || r.minerviniPassed >= 6);
+    const isRealDbl = (r) => r.isRealDoubleBuy || r.isConsecDoubleBuy;
+    const isSafeGroup = (r) => r.isMineFree !== false && (r.isTurnaround || r.isKimValue || (r.fundScore >= 5));
+
     let list = state.allResults.filter((r) => {
       if (r.totalScore < minScore) return false;
       if (kw && !r.meta.name.toLowerCase().includes(kw) && !r.meta.code.includes(kw)) return false;
-      if (state.activePreset === "IGNITION" && !(r.isIgnitionBar || r.isPocketPivot || r.strategyType === "돌파형" || r.strategyType === "VCP돌파" || r.isEp)) return false;
-      if (state.activePreset === "HIGH52" && !(r.isNearHigh52 || r.isVcp || r.isHighTightFlag)) return false;
-      if (strat === "IGNITION" && !r.isIgnitionBar) return false;
-      if (strat === "POCKET" && !r.isPocketPivot) return false;
-      if (strat === "HTF" && !r.isHighTightFlag) return false;
-      if (strat === "BREAKOUT" && r.strategyType !== "돌파형" && r.strategyType !== "VCP돌파") return false;
-      if (strat === "PULLBACK" && r.strategyType !== "눌림목형") return false;
-      if (strat === "VCP" && !r.isVcp) return false;
+      if (eliteOnly && !kw && (r.totalScore < 55 || r.stage === 4)) return false;
+      if (strat === "BREAK_IGN" && !isBreakGroup(r)) return false;
+      if (strat === "PULLBACK" && !isPullGroup(r)) return false;
+      if (strat === "VCP_HIGH" && !isVcpGroup(r)) return false;
       if (strat === "EP" && !r.isEp) return false;
-      if (strat === "TREND" && r.strategyType !== "추세지속") return false;
       if (strat === "DANTE" && !r.isDanteBowl) return false;
-      if (strat === "AP" && !r.isApLeader) return false;
-      if (strat === "CUBE" && !r.isCubeBase) return false;
-      if (strat === "KIM" && !r.isKimValue) return false;
-      if (document.getElementById("fltMinervini").checked && r.minerviniPassed < 6) return false;
-      if (document.getElementById("fltStage2").checked && r.stage !== 2) return false;
-      if (document.getElementById("fltRs70").checked && r.rsRating < 70) return false;
-      if (document.getElementById("fltVcp").checked && !r.isVcp) return false;
-      if (document.getElementById("fltSqueeze").checked && !r.isBbSqueeze) return false;
-      if (document.getElementById("fltDoubleBuy").checked) {
-        if (!r.supply || !(r.supply.doubleBuyToday || r.supply.doubleBuyDays5d >= 2)) return false;
-      }
-      if (document.getElementById("fltCloud").checked && !r.aboveCloud) return false;
-      if (document.getElementById("fltPocket").checked && !r.isPocketPivot) return false;
-      if (document.getElementById("fltHtf").checked && !r.isHighTightFlag) return false;
-      if (document.getElementById("fltWeekly").checked && !r.weeklyBull) return false;
-      if (document.getElementById("fltObv").checked && !(r.isObvBreakout || r.isRsiBullDiv)) return false;
-      if (document.getElementById("fltSector").checked && !r.leadingSector) return false;
-      if (document.getElementById("fltMineFree").checked && r.isMineFree === false) return false;
-      if (document.getElementById("fltIgnition").checked && !r.isIgnitionBar) return false;
-      if (document.getElementById("fltStealth").checked && !r.isStealthAccum) return false;
-      if (document.getElementById("fltHigh52").checked && !r.isNearHigh52) return false;
-      if (document.getElementById("fltTurnaround").checked && !r.isTurnaround) return false;
+      if (document.getElementById("fltRealDouble").checked && !isRealDbl(r)) return false;
+      if (document.getElementById("fltBreakIgn").checked && !isBreakGroup(r)) return false;
+      if (document.getElementById("fltPullbackBase").checked && !isPullGroup(r)) return false;
+      if (document.getElementById("fltVcpHigh").checked && !isVcpGroup(r)) return false;
       if (document.getElementById("fltDante").checked && !r.isDanteBowl) return false;
-      if (document.getElementById("fltAp").checked && !r.isApLeader) return false;
-      if (document.getElementById("fltCube").checked && !r.isCubeBase) return false;
-      if (document.getElementById("fltKim").checked && !r.isKimValue) return false;
+      if (document.getElementById("fltStrongTrend").checked && !isTrendGroup(r)) return false;
+      if (document.getElementById("fltSector").checked && !r.leadingSector) return false;
+      if (document.getElementById("fltSafeValue").checked && !isSafeGroup(r)) return false;
       return true;
     });
 
@@ -2079,7 +2062,7 @@
             <span class="tag tag-strat">${r.strategyType}</span>
             <span class="tag">RS ${r.rsRating}</span>
             <span class="tag tag-risk">손절 -${r.tradePlan.riskPct}%</span>
-            ${supCls ? `<span class="tag tag-sup">🏦 쌍끌이</span>` : ""}
+            ${r.isRealDoubleBuy ? `<span class="tag tag-sup">🏦 찐쌍끌이</span>` : r.isConsecDoubleBuy ? `<span class="tag tag-sup">🏦 연속쌍끌이</span>` : ""}
             ${r.isMineFree === false ? `<span class="tag" style="background:#FEF2F2;color:#DC2626;border-color:#FECACA;">💣 재무주의</span>` : ""}
           </div>
         </div>`;

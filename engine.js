@@ -501,7 +501,9 @@
     const info = {
       code, dates: [], foreignNet: [], organNet: [], indivNet: [], closePrices: [],
       foreignHoldRatio: 0, foreignConsec: 0, organConsec: 0,
-      doubleBuyToday: false, doubleBuyDays5d: 0, foreign5dEok: 0, organ5dEok: 0,
+      doubleBuyToday: false, doubleBuyDays5d: 0,
+      foreignTodayEok: 0, organTodayEok: 0, indivTodayNet: 0,
+      foreign5dEok: 0, organ5dEok: 0,
       summaryText: "수급 데이터 없음"
     };
     try {
@@ -533,6 +535,10 @@
       info.doubleBuyDays5d = db5;
       info.foreign5dEok = f5 / 1e8;
       info.organ5dEok = o5 / 1e8;
+      const p0 = info.closePrices[0] || 0;
+      info.foreignTodayEok = Math.round(((info.foreignNet[0] || 0) * p0) / 1e7) / 10;
+      info.organTodayEok = Math.round(((info.organNet[0] || 0) * p0) / 1e7) / 10;
+      info.indivTodayNet = info.indivNet[0] || 0;
 
       const parts = [];
       if (info.doubleBuyToday) parts.push("쌍끌이");
@@ -1739,13 +1745,34 @@
     let supplyScore = tvalEok >= 1000 ? 6.5 : tvalEok >= 300 ? 5 : tvalEok >= 100 ? 3.5 : tvalEok >= 30 ? 1.5 : 0;
     if (tvalEok >= 1000) pos.push(`거래대금 ${Math.round(tvalEok).toLocaleString()}억 원 (주도 유동성)`);
     let instMcapPct = null;
+    let isRealDoubleBuy = false;
+    let isConsecDoubleBuy = false;
     if (supply && supply.dates.length) {
       const inst5dEok = (supply.foreign5dEok || 0) + (supply.organ5dEok || 0);
+      const fToday = supply.foreignTodayEok || 0;
+      const oToday = supply.organTodayEok || 0;
+      const instTodayEok = fToday + oToday;
+      const indivSold = (supply.indivTodayNet || 0) < 0;
       if (m.marketCapEok > 0) {
         instMcapPct = Math.round((inst5dEok / m.marketCapEok) * 10000) / 100; // % 단위
       }
-      if (supply.doubleBuyToday) { supplyScore += 5.5; badges.push("쌍끌이"); pos.push("최근 거래일 외인·기관 쌍끌이"); }
-      else if (supply.doubleBuyDays5d >= 2) { supplyScore += 4; badges.push(`쌍끌이(${supply.doubleBuyDays5d}일)`); pos.push(`5일 중 ${supply.doubleBuyDays5d}일 쌍끌이`); }
+      // 🏦 찐쌍끌이 4대 정밀 기준: ① 최소금액(각 3억+ 또는 합산 10억+&각 1억+) ② 개인 순매도 ③ 5일 누적 플러스 ④ 거래대금 5%+ 또는 시총 0.15%+
+      const amtOk = (fToday >= 3 && oToday >= 3) || (instTodayEok >= 10 && fToday >= 1 && oToday >= 1);
+      const ratioOk = (tvalEok > 0 && (instTodayEok / tvalEok) >= 0.05) || (instMcapPct !== null && instMcapPct >= 0.15);
+      isRealDoubleBuy = supply.doubleBuyToday && amtOk && indivSold && inst5dEok > 0 && ratioOk;
+      isConsecDoubleBuy = !isRealDoubleBuy && supply.doubleBuyDays5d >= 2 && inst5dEok >= 5 && (instMcapPct === null || instMcapPct >= 0.10);
+
+      if (isRealDoubleBuy) {
+        supplyScore += 6.5;
+        badges.push("🏦찐쌍끌이");
+        pos.push(`찐쌍끌이 포착 (당일 외인 +${fToday.toFixed(1)}억 · 기관 +${oToday.toFixed(1)}억 · 개인 매도 흡수)`);
+      } else if (isConsecDoubleBuy) {
+        supplyScore += 4.5;
+        badges.push(`🏦연속쌍끌이(${supply.doubleBuyDays5d}일)`);
+        pos.push(`5일 중 ${supply.doubleBuyDays5d}일 연속 쌍끌이 (5일 합산 +${Math.round(inst5dEok)}억)`);
+      } else if (supply.doubleBuyToday) {
+        supplyScore += 1.5; // 소액/단발 쌍끌이는 소폭만 반영
+      }
       if (supply.foreignConsec >= 3) { supplyScore += 3; pos.push(`외국인 ${supply.foreignConsec}일 연속 순매수`); }
       else if (supply.foreign5dEok > 10) supplyScore += 1.5;
       if (supply.organConsec >= 3) { supplyScore += 3; pos.push(`기관 ${supply.organConsec}일 연속 순매수`); }
@@ -1890,6 +1917,7 @@
       isDanteBowl, isApLeader, isCubeBase, cubeMidPrice, isKimValue,
       isObvBreakout, isRsiBullDiv, dcr, disp20,
       weeklyBull, weekly, leadingSector, instMcapPct,
+      isRealDoubleBuy, isConsecDoubleBuy,
       mineRisks, isMineFree, priceAction, chartSignals,
       stage, stageLabel, rsRating, dist52wHigh: distHigh, dist52wLow: distLow,
       adr20, isEp, epDetail, maAlignedShort, aboveCloud, isBbSqueeze, bbBreakout,

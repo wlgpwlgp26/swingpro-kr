@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>LDH투자 · 국내 스윙</title>
-  <link rel="stylesheet" href="style.css?v=35" />
+  <link rel="stylesheet" href="style.css?v=36" />
 </head>
 <body>
   <!-- LDH투자 MTS 스타일 딥 네이비 상단 헤더 -->
   <header class="app-header">
     <div class="row" style="gap:7px;">
       <span class="kis-brand"><span class="kis-mark">LDH</span>LDH투자</span>
-      <span class="ver-pill">v2.9</span>
+      <span class="ver-pill">v3.0</span>
       <span id="hdrDateText">실시간</span>
     </div>
     <div class="row" style="gap:5px;">
@@ -129,15 +129,15 @@
     </div>
   </section>
 
-  <!-- TAB 2: 추천종목 (핵심 6프리셋 + 접힘 상세필터 + 깔끔 MTS 리스트) -->
+  <!-- TAB 2: 추천종목 (핵심 6프리셋 + 8개 통합필터 + 정예종목 기본노출) -->
   <section id="page-list" class="page">
     <div class="preset-bar">
       <button class="preset-pill active" data-preset="ALL">전체</button>
-      <button class="preset-pill" data-preset="IGNITION">🔥 급등초입</button>
-      <button class="preset-pill" data-preset="PULLBACK">🧲 눌림목</button>
-      <button class="preset-pill" data-preset="STEALTH">💎 세력매집</button>
-      <button class="preset-pill" data-preset="HIGH52">👑 신고가·VCP</button>
-      <button class="preset-pill" data-preset="TURNAROUND">🌱 실적안전</button>
+      <button class="preset-pill" data-preset="REAL_DOUBLE">🏦 찐쌍끌이</button>
+      <button class="preset-pill" data-preset="BREAK_IGN">🔥 돌파·시동</button>
+      <button class="preset-pill" data-preset="PULLBACK">🧲 눌림목·기준봉</button>
+      <button class="preset-pill" data-preset="VCP_HIGH">🌪️ VCP·신고가</button>
+      <button class="preset-pill" data-preset="SAFE_VAL">🛡️ 재무안전</button>
     </div>
 
     <div class="row" style="margin-bottom:8px; gap:6px;">
@@ -152,23 +152,16 @@
       <button class="btn btn-sm" id="btnToggleFilter" style="white-space:nowrap; padding:8px 10px;">🎯 필터 ▼</button>
     </div>
 
-    <!-- 상세 필터 패널 (기본 접힘 → 필요할 때만 펼쳐서 사용!) -->
+    <!-- 핵심 8대 통합 필터 패널 (기본 접힘 → 각 항목 옆 ? 로 원리 확인) -->
     <div class="card" id="filterBody" style="display:none; padding:12px;">
       <div class="row" style="margin-bottom:8px; gap:6px;">
         <select id="selStrategy" style="flex:1; padding:7px 8px; font-size:12px;">
           <option value="ALL">전체 전략 유형</option>
-          <option value="IGNITION">🔥 시동봉 (첫 거래량 폭발)</option>
-          <option value="POCKET">⚡ 포켓피벗 (조기돌파)</option>
-          <option value="HTF">🚩 HTF깃발 (2차급등)</option>
-          <option value="BREAKOUT">🚀 돌파형 / VCP돌파</option>
-          <option value="PULLBACK">🧲 눌림목형</option>
-          <option value="VCP">🌪️ VCP응축</option>
+          <option value="BREAK_IGN">🔥 돌파 · 시동 (시동봉·포켓피벗·AP)</option>
+          <option value="PULLBACK">🧲 눌림목 · 기준봉 (눌림목·큐브)</option>
+          <option value="VCP_HIGH">🌪️ VCP · 신고가 (VCP·HTF·신고가)</option>
           <option value="EP">💥 EP급등</option>
-          <option value="TREND">📈 추세지속</option>
           <option value="DANTE">🐉 단테 밥그릇 (224일선)</option>
-          <option value="AP">⚡ AP 주도주 (5일선·거래대금)</option>
-          <option value="CUBE">🧊 큐브 기준봉 (중심선 지지)</option>
-          <option value="KIM">🏛️ 김영익 가치 (저평가·200일선)</option>
         </select>
         <button class="btn btn-sm" id="btnResetFlt" style="white-space:nowrap;">초기화</button>
         <button class="help-btn" data-guide="strategy" title="전략 유형 원리 설명">?</button>
@@ -177,33 +170,22 @@
       <div style="margin-bottom:8px;">
         <div class="row" style="justify-content:space-between; font-size:11.5px; margin-bottom:3px;">
           <span style="color:#0E2A47; font-weight:800;" id="lblMinScore">최소 종합점수: 0점</span>
-          <span style="color:#64748B; font-size:10.5px;">? 터치 시 원리 설명</span>
+          <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; color:#475569; font-weight:700;">
+            <input type="checkbox" id="chkEliteOnly" checked /> 정예만(55점+·하락제외)
+          </label>
         </div>
         <input type="range" id="rngScore" min="0" max="85" step="5" value="0" style="width:100%;" />
       </div>
 
       <div class="filter-list filter-grid2">
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltMineFree" /> 🛡️ 재무안전</label><button class="help-btn" data-guide="mine_free">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltDoubleBuy" /> 🏦 쌍끌이</label><button class="help-btn" data-guide="double_buy">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltIgnition" /> 🔥 시동봉</label><button class="help-btn" data-guide="discovery_radar">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltStealth" /> 💎 세력매집</label><button class="help-btn" data-guide="discovery_radar">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltPocket" /> ⚡ 포켓피벗</label><button class="help-btn" data-guide="pocket_pivot">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltVcp" /> 🌪️ VCP</label><button class="help-btn" data-guide="vcp">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltHigh52" /> 👑 신고가임박</label><button class="help-btn" data-guide="discovery_radar">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltTurnaround" /> 🌱 흑자전환</label><button class="help-btn" data-guide="discovery_radar">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltMinervini" /> 미너비니 6+</label><button class="help-btn" data-guide="minervini">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltStage2" /> 2단계 상승</label><button class="help-btn" data-guide="stage2">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltRs70" /> RS 70+</label><button class="help-btn" data-guide="rs">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltWeekly" /> 주봉 정배열</label><button class="help-btn" data-guide="mtf_weekly">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltHtf" /> 🚩 HTF깃발</label><button class="help-btn" data-guide="htf">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltSqueeze" /> 볼린저스퀴즈</label><button class="help-btn" data-guide="squeeze">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltCloud" /> 구름대 위</label><button class="help-btn" data-guide="cloud">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltObv" /> OBV/다이버전스</label><button class="help-btn" data-guide="obv_div">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltSector" /> 주도 섹터</label><button class="help-btn" data-guide="leading_sector">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltDante" /> 🐉 단테 밥그릇</label><button class="help-btn" data-guide="youtuber_tech">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltAp" /> ⚡ AP 주도주</label><button class="help-btn" data-guide="youtuber_tech">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltCube" /> 🧊 큐브 기준봉</label><button class="help-btn" data-guide="youtuber_tech">?</button></div>
-        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltKim" /> 🏛️ 김영익 가치</label><button class="help-btn" data-guide="youtuber_tech">?</button></div>
+        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltRealDouble" /> 🏦 찐쌍끌이</label><button class="help-btn" data-guide="flt_real_double">?</button></div>
+        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltBreakIgn" /> 🔥 돌파 · 시동</label><button class="help-btn" data-guide="flt_break_ignition">?</button></div>
+        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltPullbackBase" /> 🧲 눌림목 · 기준봉</label><button class="help-btn" data-guide="flt_pullback_base">?</button></div>
+        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltVcpHigh" /> 🌪️ VCP · 신고가</label><button class="help-btn" data-guide="flt_vcp_high">?</button></div>
+        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltDante" /> 🐉 단테 밥그릇</label><button class="help-btn" data-guide="flt_dante">?</button></div>
+        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltStrongTrend" /> 📈 강세 추세</label><button class="help-btn" data-guide="flt_strong_trend">?</button></div>
+        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltSector" /> 🌐 주도 섹터</label><button class="help-btn" data-guide="leading_sector">?</button></div>
+        <div class="filter-item"><label class="filter-label"><input type="checkbox" id="fltSafeValue" /> 🛡️ 재무안전 · 가치</label><button class="help-btn" data-guide="flt_safe_value">?</button></div>
       </div>
     </div>
 
@@ -521,7 +503,7 @@
     <div class="card" style="margin-top:12px;">
       <div class="card-title">
         <span>⚙️ 앱 정보 · 백업 · API 진단</span>
-        <span class="ver-pill">v2.9</span>
+        <span class="ver-pill">v3.0</span>
       </div>
       <div style="font-size:12px; color:#475569; margin-bottom:10px; line-height:1.6;">
         • GitHub 자동 업데이트 연동됨 (재설치 없이 최신 기능 반영)<br>
@@ -558,9 +540,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=35"></script>
-  <script src="engine.js?v=35"></script>
-  <script src="chart.js?v=35"></script>
-  <script src="app.js?v=35"></script>
+  <script src="guides.js?v=36"></script>
+  <script src="engine.js?v=36"></script>
+  <script src="chart.js?v=36"></script>
+  <script src="app.js?v=36"></script>
 </body>
 </html>
