@@ -2170,6 +2170,46 @@
     `;
     const hb = document.getElementById("btnHelpProb");
     if (hb) hb.addEventListener("click", () => openGuideModal("chart_prob"));
+    renderBuySellZoneCard(a, p);
+  }
+
+  function renderBuySellZoneCard(a, prob) {
+    const card = document.getElementById("dBuySellCard");
+    if (!card || !a) return;
+    const bz = window.SwingEngine.computeBuySellZone(a, prob, state.marketRegime);
+    const toneStyles = {
+      BUY:       { bg: "#FFF1F2", bd: "#FECACA", clr: "#D92B2B" },
+      BUY_SOFT:  { bg: "#FFF7ED", bd: "#FED7AA", clr: "#C84B07" },
+      YELLOW:    { bg: "#FFFBEB", bd: "#FDE68A", clr: "#B45309" },
+      SELL_SOFT: { bg: "#EFF6FF", bd: "#BFDBFE", clr: "#1D4ED8" },
+      SELL:      { bg: "#EEF2FF", bd: "#C7D2FE", clr: "#1E3A8A" }
+    };
+    const st = toneStyles[bz.tone] || toneStyles.YELLOW;
+    card.innerHTML = `
+      <div class="card-title" style="margin-bottom:8px;">
+        <span>🧭 지금 살 위치 vs 팔 위치 타점 진단</span>
+        <span style="font-size:11px; font-weight:800; color:${st.clr};">타점 지수 ${bz.score >= 0 ? "+" : ""}${bz.score}</span>
+      </div>
+      <div style="background:${st.bg}; border:1px solid ${st.bd}; border-radius:10px; padding:9px 11px; margin-bottom:9px;">
+        <div style="font-size:14px; font-weight:900; color:${st.clr}; margin-bottom:2px;">${bz.badge}</div>
+        <div style="font-size:11.5px; color:#334155; font-weight:600;">${bz.subLabel}</div>
+      </div>
+      <div style="position:relative; height:10px; border-radius:6px; background:linear-gradient(90deg,#1E64DC 0%,#60A5FA 25%,#FBBF24 50%,#FB923C 75%,#D92B2B 100%); margin:6px 2px 4px 2px;">
+        <div style="position:absolute; top:-4px; left:calc(${bz.gaugePct}% - 8px); width:16px; height:16px; border-radius:50%; background:#FFFFFF; border:3px solid #0E2A47; box-shadow:0 1px 4px rgba(0,0,0,0.28);"></div>
+      </div>
+      <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:700; color:#64748B; margin-bottom:9px;">
+        <span style="color:#1E64DC;">매도/회피</span>
+        <span>분할익절</span>
+        <span>관망</span>
+        <span>분할매수</span>
+        <span style="color:#D92B2B;">매수적기</span>
+      </div>
+      <div style="font-size:11.5px; line-height:1.6; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:8px 10px; color:#1E293B;">
+        <div style="margin-bottom:4px;"><b style="color:#D92B2B;">🟢 미보유자:</b> ${bz.forNewBuyer}</div>
+        <div><b style="color:#1E64DC;">🔵 보유자:</b> ${bz.forHolder}</div>
+        ${bz.reasons.length ? `<div style="margin-top:5px; padding-top:5px; border-top:1px dashed #CBD5E1; font-size:11px; color:#475569;">📌 근거: ${bz.reasons.join(" · ")}</div>` : ""}
+      </div>
+    `;
   }
 
   function renderPriceActionCard(a) {

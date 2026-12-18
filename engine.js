@@ -2948,6 +2948,120 @@
     };
   }
 
+  /**
+   * 🧭 실시간 매수·매도 타점 위치 판별 (살 위치 / 대기 / 팔 위치)
+   * - 점수(-100 ~ +100) + 5단계 신호등 + 미보유자/보유자 맞춤 행동 지침
+   */
+  function computeBuySellZone(analysis, prob = null, marketRegime = null) {
+    const cur = analysis.meta.closePrice || 0;
+    const tp = analysis.tradePlan || { entryPrice: cur, stopLoss: Math.round(cur * 0.94), target1: Math.round(cur * 1.12), trailingStop: Math.round(cur * 0.96) };
+    const pa = analysis.priceAction || {};
+    const rsi = analysis.rsi14 ?? 50;
+    const disp20 = analysis.disp20 ?? 0;
+    const dcr = analysis.dcr ?? 0.5;
+    const ind = analysis.ind || {};
+    const i = (analysis.rows && analysis.rows.length) ? analysis.rows.length - 1 : 0;
+    const ma20 = (ind.ma20 && ind.ma20[i]) ? roundKrxPrice(ind.ma20[i]) : cur;
+
+    let score = 0; // -100(강력매도) ~ +100(강력매수)
+    const reasons = [];
+
+    // 1) 추세 & 위치
+    if (analysis.stage === 2) { score += 18; }
+    else if (analysis.stage === 4) { score -= 30; reasons.push("와인스타인 4단계 하락 추세"); }
+    if (analysis.weeklyBull) score += 10;
+    else score -= 6;
+    if (analysis.maAlignedShort) score += 8;
+    else if (cur < ma20) { score -= 14; reasons.push(`20일선(${ma20.toLocaleString()}원) 하회`); }
+
+    // 2) 매수 타점 신호 (살 위치 가점)
+    const buyTriggers = [];
+    if (analysis.isIgnitionBar) { score += 18; buyTriggers.push("시동봉 첫 폭발"); }
+    if (analysis.isPocketPivot) { score += 16; buyTriggers.push("포켓피벗 조기돌파"); }
+    if (analysis.isVcp && analysis.isBreakout) { score += 18; buyTriggers.push("VCP 돌파"); }
+    else if (analysis.isBreakout) { score += 14; buyTriggers.push("20일 전고점 돌파"); }
+    if (analysis.isPullback) { score += 15; buyTriggers.push("거래량 급감 눌림목"); }
+    if (analysis.isCubeBase) { score += 13; buyTriggers.push("큐브 기준봉 중심선 지지"); }
+    if (analysis.isDanteBowl) { score += 13; buyTriggers.push("단테 224일선 밥그릇 3번자리"); }
+    if (analysis.isStealthAccum) { score += 12; buyTriggers.push("조용한 세력매집"); }
+    if (analysis.isKimValue) { score += 10; buyTriggers.push("저평가 가치 전환"); }
+    if (pa.srBias === "BULL") { score += 10; buyTriggers.push("핵심 지지/저항 돌파"); }
+    if (buyTriggers.length) reasons.push(`매수 타점 포착: ${buyTriggers.slice(0, 2).join(" · ")}`);
+
+    // 3) 과열 · 매도/익절 신호 (팔 위치 감점)
+    let isOverheated = false;
+    if (rsi >= 75) { score -= 32; isOverheated = true; reasons.push(`RSI ${rsi} 단기 과매수 (익절/추격금지 구간)`); }
+    else if (rsi >= 70) { score -= 15; isOverheated = true; reasons.push(`RSI ${rsi} 과열 근접`); }
+    if (disp20 >= 18) { score -= 26; isOverheated = true; reasons.push(`20일선 이격 +${disp20}% 과도한 단기 급등`); }
+    else if (disp20 >= 13) { score -= 12; }
+
+    if (dcr < 0.40 && disp20 > 5) { score -= 16; reasons.push(`고점 윗꼬리 매물 출회 (종가강도 ${Math.round(dcr * 100)}%)`); }
+    if (pa.srBias === "BEAR") { score -= 22; reasons.push(pa.srStatus); }
+    for (const c of (pa.candles || [])) {
+      if (c.bias === "BEAR") { score -= 14; reasons.push(`약세 캔들: ${c.name}`); break; }
+    }
+    for (const cp of (pa.chartPatterns || [])) {
+      if (cp.bias === "BEAR") { score -= 16; reasons.push(`하락 패턴: ${cp.name}`); break; }
+    }
+
+    // 4) 수급 · 확률 · 시장 레짐 반영
+    if (prob) {
+      if (prob.upProb >= 65 && prob.expectedValuePct > 1.2) score += 12;
+      else if (prob.upProb <= 42) score -= 18;
+    }
+    if (analysis.instMcapPct !== null && analysis.instMcapPct !== undefined) {
+      if (analysis.instMcapPct >= 0.3) score += 8;
+      else if (analysis.instMcapPct <= -0.3) { score -= 10; reasons.push("외인·기관 순매도 이탈"); }
+    }
+    if (marketRegime && marketRegime.signal === "RED") { score -= 14; reasons.push("시장 약세장(RED) 주의"); }
+
+    const clamped = Math.max(-100, Math.min(100, Math.round(score)));
+    const gaugePct = Math.round(((clamped + 100) / 200) * 100); // 0%(매도) ~ 100%(매수)
+
+    let zone = "WAIT_HOLD";
+    let badge = "⏸️ 관망 · 타점 대기";
+    let subLabel = "애매한 중간 위치 — 돌파 또는 눌림 확인 후 진입";
+    let tone = "YELLOW";
+    let forNewBuyer = `지금 추격보다 ${pa.resist1 ? pa.resist1.toLocaleString() + "원 돌파" : "전고점 돌파"} 또는 20일선(${ma20.toLocaleString()}원) 눌림 지지 시 진입 권장`;
+    let forHolder = `기존 보유자는 손절선(${tp.stopLoss.toLocaleString()}원) · 트레일링(${(tp.trailingStop || ma20).toLocaleString()}원) 지키며 추세 유지`;
+
+    if (clamped >= 38 && !isOverheated) {
+      zone = "STRONG_BUY";
+      badge = "🔥 지금 매수 적기 (살 위치)";
+      subLabel = "추세 · 타점 · 손익비가 모두 겹친 진입 우위 자리";
+      tone = "BUY";
+      forNewBuyer = `기준가 ${tp.entryPrice.toLocaleString()}원 부근 1차 분할 매수 적합 (손절 ${tp.stopLoss.toLocaleString()}원 / -${tp.riskPct}% 엄수)`;
+      forHolder = `추세 강화 구간! 손절선을 평단/트레일링(${(tp.trailingStop || ma20).toLocaleString()}원)으로 올리며 보유 및 소액 불타기 검토`;
+    } else if (clamped >= 15 && !isOverheated) {
+      zone = "BUY_SPLIT";
+      badge = "✅ 분할 매수 가능 (초입/눌림)";
+      subLabel = "상승 우위 구간이나 1회 몰빵보다 2~3분할 진입 권장";
+      tone = "BUY_SOFT";
+      forNewBuyer = `계획 수량의 30~40%만 1차 분할 진입 후, 거래량 동반 상승 확인 시 나머지 추가`;
+      forHolder = `20일선(${ma20.toLocaleString()}원) 지지 유지 중이므로 1차 목표(${tp.target1.toLocaleString()}원)까지 보유`;
+    } else if (isOverheated || (clamped <= -15 && clamped > -40 && cur >= ma20)) {
+      zone = "TAKE_PROFIT";
+      badge = "💰 분할 익절 · 추격 금지 (팔 위치 근접)";
+      subLabel = "단기 과열 또는 고점 저항 출회 — 수익 챙길 자리";
+      tone = "SELL_SOFT";
+      forNewBuyer = `신규 추격 매수 금지! 최소 5일·20일선(${ma20.toLocaleString()}원)까지 조정을 기다리세요`;
+      forHolder = `보유 물량의 30~50% 분할 익절로 수익 확정 후, 나머지는 트레일링 스탑(${(tp.trailingStop || ma20).toLocaleString()}원) 대응`;
+    } else if (clamped <= -25) {
+      zone = "SELL_AVOID";
+      badge = "🚨 매도 · 진입 금지 (위험 위치)";
+      subLabel = "하락 추세 · 지지 이탈 또는 매도 압력 우위 구간";
+      tone = "SELL";
+      forNewBuyer = `신규 매수 금지! 20일선(${ma20.toLocaleString()}원) 위로 거래량 동반 안착 전까지 완전 관망`;
+      forHolder = `손절선(${tp.stopLoss.toLocaleString()}원) 이탈 시 기계적 손절 또는 반등 시 비중 축소로 원금 방어 우선`;
+    }
+
+    return {
+      zone, score: clamped, gaugePct, badge, subLabel, tone,
+      forNewBuyer, forHolder,
+      reasons: reasons.slice(0, 3)
+    };
+  }
+
   window.SwingEngine = {
     clearCache,
     fetchStockUniverse,
@@ -2970,6 +3084,7 @@
     buildHoldingAdvisor,
     analyzePriceAction,
     computeChartProbability,
+    computeBuySellZone,
     buildMarketFilterMap,
     runSwingBacktest,
     runPortfolioBacktest,

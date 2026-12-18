@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>LDH투자 · 국내 스윙</title>
-  <link rel="stylesheet" href="style.css?v=32" />
+  <link rel="stylesheet" href="style.css?v=33" />
 </head>
 <body>
   <!-- LDH투자 MTS 스타일 딥 네이비 상단 헤더 -->
   <header class="app-header">
     <div class="row" style="gap:7px;">
       <span class="kis-brand"><span class="kis-mark">LDH</span>LDH투자</span>
-      <span class="ver-pill">v2.6</span>
+      <span class="ver-pill">v2.7</span>
       <span id="hdrDateText">실시간</span>
     </div>
     <div class="row" style="gap:5px;">
@@ -303,6 +303,9 @@
 
       <!-- [서브탭 1] 📈 차트 · 타점 · 확률 · 보유대응 -->
       <div class="dsub-pane active" id="dsub-chart">
+      <!-- 🧭 실시간 매수·매도 타점 신호등 (지금 살 위치 / 관망 / 팔 위치) -->
+      <div class="card" id="dBuySellCard"></div>
+
       <!-- 보유종목 등록 시 즉시 표시되는 내 보유 현황 카드 + 전용 전략(물타기/불타기 · 전망/주가예상 · 행동지침) -->
       <div class="card" id="dMyHoldingCard" style="display:none; background:#F5F3FF; border-color:#C4B5FD;"></div>
 
@@ -521,7 +524,7 @@
     <div class="card" style="margin-top:12px;">
       <div class="card-title">
         <span>⚙️ 앱 정보 · 백업 · API 진단</span>
-        <span class="ver-pill">v2.6</span>
+        <span class="ver-pill">v2.7</span>
       </div>
       <div style="font-size:12px; color:#475569; margin-bottom:10px; line-height:1.6;">
         • GitHub 자동 업데이트 연동됨 (재설치 없이 최신 기능 반영)<br>
@@ -558,9 +561,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=32"></script>
-  <script src="engine.js?v=32"></script>
-  <script src="chart.js?v=32"></script>
-  <script src="app.js?v=32"></script>
+  <script src="guides.js?v=33"></script>
+  <script src="engine.js?v=33"></script>
+  <script src="chart.js?v=33"></script>
+  <script src="app.js?v=33"></script>
 </body>
 </html>
