@@ -504,42 +504,139 @@
     const kindLbl = sec.kind === "industry" ? "업종" : "테마";
     const sign = sec.changeRate > 0 ? "+" : "";
     const cls = sec.changeRate > 0 ? "up" : sec.changeRate < 0 ? "down" : "";
-    document.getElementById("modalTitle").textContent = `🔥 ${sec.name} (${kindLbl})`;
-    document.getElementById("modalBody").innerHTML = `<div style="text-align:center; padding:24px; color:#64748B;">관련 종목을 불러오는 중...</div>`;
+    document.getElementById("modalTitle").textContent = `🔥 ${sec.name} (${kindLbl} · 대장/후발 분류)`;
+    document.getElementById("modalBody").innerHTML = `<div style="text-align:center; padding:24px; color:#64748B;">대장주 · 덜 오른 후발주 분류 중...</div>`;
     modal.classList.add("open");
 
-    const stocks = await window.SwingEngine.fetchSectorStocks(sec.kind, sec.no, 20);
-    const listHtml = stocks.length
-      ? stocks.map((st) => {
-          const sCls = st.changeRate > 0 ? "up" : st.changeRate < 0 ? "down" : "";
-          const sSign = st.changeRate > 0 ? "+" : "";
-          return `
-            <div class="news-item" data-sec-code="${st.code}" style="display:flex; justify-content:space-between; align-items:center; padding:9px 4px;">
-              <div>
-                <div style="font-size:13.5px; font-weight:800; color:#0F172A;">${st.name} <span style="font-size:11px; color:#64748B; font-weight:500;">${st.code}</span></div>
-                <div style="font-size:11px; color:#64748B;">거래대금 ${Math.round(st.tradingValueEok).toLocaleString()}억</div>
-              </div>
-              <div style="text-align:right;">
-                <div style="font-size:13.5px; font-weight:800; color:#0F172A;">${Math.round(st.closePrice).toLocaleString()}원</div>
-                <div class="idx-chg ${sCls}">${sSign}${st.changeRate.toFixed(2)}%</div>
-              </div>
-            </div>`;
-        }).join("")
-      : `<div style="padding:14px 0; color:#64748B;">소속 종목을 불러오지 못했습니다. 아래 버튼으로 네이버에서 확인해 주세요.</div>`;
+    const stocks = await window.SwingEngine.fetchSectorStocks(sec.kind, sec.no, 30);
+    const grouped = window.SwingEngine.classifySectorLeadersAndFollowers(stocks);
+    let activeFilter = "ALL";
+    const verifiedMap = new Map(); // code -> { tags: [], ok: bool }
 
-    document.getElementById("modalBody").innerHTML = `
-      <p class="g-meta">등락률 <b class="${cls}">${sign}${sec.changeRate.toFixed(2)}%</b> · 상승 ${sec.riseCount} / 하락 ${sec.fallCount} (총 ${sec.totalCount}종목) · 종목 터치 시 차트·진단 이동</p>
-      <div style="max-height:46vh; overflow-y:auto; margin-bottom:10px;">${listHtml}</div>
-      <button class="btn btn-primary btn-full" id="btnOpenNaverSec">네이버 증권 '${sec.name}' 페이지 열기 ↗</button>
-    `;
+    const renderRow = (st) => {
+      const sCls = st.changeRate > 0 ? "up" : st.changeRate < 0 ? "down" : "";
+      const sSign = st.changeRate > 0 ? "+" : "";
+      const badgeHtml = st.role === "LEADER"
+        ? `<span style="font-size:10px; font-weight:800; padding:1px 6px; border-radius:5px; background:${st.overheated ? "#FEE2E2; color:#B91C1C;" : "#FEF3C7; color:#B45309;"}">${st.roleBadge}</span>`
+        : st.role === "FOLLOWER"
+          ? `<span style="font-size:10px; font-weight:800; padding:1px 6px; border-radius:5px; background:#ECFDF5; color:#047857;">🥈 후발주${st.gapFromLeader > 0 ? ` (대장比 -${st.gapFromLeader.toFixed(1)}%)` : ""}</span>`
+          : "";
+      const ver = verifiedMap.get(st.code);
+      const verHtml = ver && ver.tags.length
+        ? `<div class="sc-meta" style="margin-top:3px;">${ver.tags.map((t) => `<span class="tag ${t.cls || "tag-strat"}">${t.text}</span>`).join("")}</div>`
+        : "";
+      return `
+        <div class="news-item" data-sec-code="${st.code}" style="display:flex; justify-content:space-between; align-items:center; padding:9px 4px; gap:8px;">
+          <div style="min-width:0; flex:1;">
+            <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+              <span style="font-size:13.5px; font-weight:800; color:#0F172A;">${st.name}</span>
+              ${badgeHtml}
+            </div>
+            <div style="font-size:11px; color:#64748B; margin-top:2px;">${st.code} · 대금 ${Math.round(st.tradingValueEok).toLocaleString()}억${st.marketCapEok ? ` · 시총 ${st.marketCapEok >= 10000 ? (st.marketCapEok / 10000).toFixed(1) + "조" : Math.round(st.marketCapEok).toLocaleString() + "억"}` : ""}</div>
+            ${verHtml}
+          </div>
+          <div style="text-align:right; white-space:nowrap;">
+            <div style="font-size:13.5px; font-weight:800; color:#0F172A;">${Math.round(st.closePrice).toLocaleString()}원</div>
+            <div class="idx-chg ${sCls}">${sSign}${st.changeRate.toFixed(2)}%</div>
+          </div>
+        </div>`;
+    };
 
-    document.getElementById("modalBody").querySelectorAll("[data-sec-code]").forEach((row) => {
-      row.addEventListener("click", () => {
-        modal.classList.remove("open");
-        openStockByCode(row.dataset.secCode);
+    const renderModalBody = () => {
+      let contentHtml = "";
+      if (!stocks.length) {
+        contentHtml = `<div style="padding:14px 0; color:#64748B;">소속 종목을 불러오지 못했습니다. 아래 버튼으로 네이버에서 확인해 주세요.</div>`;
+      } else if (activeFilter === "LEADER") {
+        contentHtml = grouped.leaders.length
+          ? grouped.leaders.map(renderRow).join("")
+          : `<div style="padding:14px 0; color:#64748B; font-size:12px;">뚜렷한 상승 대장주가 없습니다.</div>`;
+      } else if (activeFilter === "FOLLOWER") {
+        contentHtml = grouped.followers.length
+          ? grouped.followers.map(renderRow).join("")
+          : `<div style="padding:14px 0; color:#64748B; font-size:12px;">현재 조건(+0.3~8.5%·유동성 확보)에 맞는 덜 오른 후발주가 없습니다.</div>`;
+      } else {
+        if (grouped.leaders.length) {
+          contentHtml += `<div style="font-size:11.5px; font-weight:800; color:#B45309; background:#FFFBEB; padding:5px 8px; border-radius:6px; margin-bottom:4px;">👑 대장주 (${grouped.leaders.length}) — 추세 주도 · +14% 이상 과열 추격 주의</div>`
+            + grouped.leaders.map(renderRow).join("");
+        }
+        if (grouped.followers.length) {
+          contentHtml += `<div style="font-size:11.5px; font-weight:800; color:#047857; background:#ECFDF5; padding:5px 8px; border-radius:6px; margin:8px 0 4px 0;">🥈 덜 오른 2등 후발주 (${grouped.followers.length}) — 순환매 진입 후보</div>`
+            + grouped.followers.map(renderRow).join("");
+        }
+        if (grouped.others.length) {
+          contentHtml += `<div style="font-size:11px; font-weight:700; color:#64748B; background:#F1F5F9; padding:4px 8px; border-radius:6px; margin:8px 0 4px 0;">📋 기타 소속 종목 (${grouped.others.length})</div>`
+            + grouped.others.slice(0, 12).map(renderRow).join("");
+        }
+      }
+
+      document.getElementById("modalBody").innerHTML = `
+        <p class="g-meta" style="margin-bottom:6px;">등락률 <b class="${cls}">${sign}${sec.changeRate.toFixed(2)}%</b> · 상승 ${sec.riseCount} / 하락 ${sec.fallCount} (총 ${sec.totalCount}종목)</p>
+        <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-left:3px solid #F26D21; border-radius:8px; padding:7px 9px; font-size:11.5px; color:#1E293B; margin-bottom:8px; line-height:1.45;">
+          ${grouped.summary}
+        </div>
+        <div class="row" style="gap:5px; margin-bottom:8px; flex-wrap:wrap;">
+          <button class="news-tab ${activeFilter === "ALL" ? "active" : ""}" data-sflt="ALL" style="padding:4px 9px; font-size:11px;">전체</button>
+          <button class="news-tab ${activeFilter === "LEADER" ? "active" : ""}" data-sflt="LEADER" style="padding:4px 9px; font-size:11px;">👑 대장주(${grouped.leaders.length})</button>
+          <button class="news-tab ${activeFilter === "FOLLOWER" ? "active" : ""}" data-sflt="FOLLOWER" style="padding:4px 9px; font-size:11px;">🥈 후발주(${grouped.followers.length})</button>
+          ${grouped.followers.length ? `<button class="btn btn-sm" id="btnVerifyFollowers" style="margin-left:auto; padding:4px 8px; font-size:10.5px; background:#ECFDF5; color:#047857; border-color:#A7F3D0;">⚡ 후발주 차트검증</button>` : ""}
+        </div>
+        <div style="max-height:44vh; overflow-y:auto; margin-bottom:10px;">${contentHtml}</div>
+        <button class="btn btn-primary btn-full" id="btnOpenNaverSec">네이버 증권 '${sec.name}' 페이지 열기 ↗</button>
+      `;
+
+      document.getElementById("modalBody").querySelectorAll("[data-sflt]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeFilter = btn.dataset.sflt;
+          renderModalBody();
+        });
       });
-    });
-    document.getElementById("btnOpenNaverSec").addEventListener("click", () => openExternal(sec.url));
+
+      const vBtn = document.getElementById("btnVerifyFollowers");
+      if (vBtn) {
+        vBtn.addEventListener("click", async () => {
+          vBtn.disabled = true;
+          vBtn.textContent = "검증중...";
+          const topF = grouped.followers.slice(0, 6);
+          await Promise.all(topF.map(async (st) => {
+            try {
+              const rows = await window.SwingEngine.fetchOhlcv(st.code, 120);
+              if (!rows || rows.length < 25) return;
+              const n = rows.length;
+              const cur = rows[n - 1].close;
+              const sma = (len) => {
+                if (n < len) return null;
+                let s = 0; for (let i = n - len; i < n; i++) s += rows[i].close;
+                return s / len;
+              };
+              const ma5 = sma(5), ma20 = sma(20), ma60 = sma(60);
+              let v20 = 0; for (let i = n - 21; i < n - 1; i++) v20 += (rows[i].volume || 0);
+              v20 /= 20;
+              const vr = v20 > 0 ? (rows[n - 1].volume || 0) / v20 : 1;
+              let hi20 = 0; for (let i = n - 21; i < n - 1; i++) if (rows[i].high > hi20) hi20 = rows[i].high;
+              const tags = [];
+              if (ma5 && ma20 && ma60 && ma5 > ma20 && ma20 > ma60) tags.push({ text: "✅ 정배열", cls: "tag-strat" });
+              else if (ma20 && cur >= ma20) tags.push({ text: "20일선 위", cls: "tag-strat" });
+              else tags.push({ text: "⚠️ 20일선 아래", cls: "tag-risk" });
+              if (vr >= 1.5) tags.push({ text: `🔥 거래량 ${vr.toFixed(1)}배`, cls: "tag-strat" });
+              if (hi20 > 0 && cur >= hi20 * 0.97) tags.push({ text: "🚀 20일 돌파임박", cls: "tag-strat" });
+              verifiedMap.set(st.code, { tags });
+            } catch (_) {}
+          }));
+          activeFilter = "FOLLOWER";
+          renderModalBody();
+        });
+      }
+
+      document.getElementById("modalBody").querySelectorAll("[data-sec-code]").forEach((row) => {
+        row.addEventListener("click", () => {
+          modal.classList.remove("open");
+          openStockByCode(row.dataset.secCode);
+        });
+      });
+      document.getElementById("btnOpenNaverSec").addEventListener("click", () => openExternal(sec.url));
+    };
+
+    renderModalBody();
   }
 
   document.querySelectorAll("[data-sectab]").forEach((btn) => {

@@ -2529,7 +2529,7 @@
     };
   }
 
-  async function fetchSectorStocks(kind, no, pageSize = 20) {
+  async function fetchSectorStocks(kind, no, pageSize = 30) {
     const ep = kind === "industry" ? "industry" : "theme";
     try {
       const d = JSON.parse(
@@ -2540,11 +2540,93 @@
         name: s.stockName || "",
         closePrice: parseNum(s.closePrice),
         changeRate: parseNum(s.fluctuationsRatio),
-        tradingValueEok: parseNum(s.accumulatedTradingValue) / 100.0
-      })).filter((x) => isValidKrxCode(x.code));
+        marketCapEok: parseNum(s.marketValue),
+        tradingValueEok: parseNum(s.accumulatedTradingValue) / 100.0,
+        volume: Math.round(parseNum(s.accumulatedTradingVolume))
+      })).filter((x) => isValidKrxCode(x.code) && x.closePrice > 0);
     } catch (_) {
       return [];
     }
+  }
+
+  /**
+   * 주도 업종 · 테마 내 대장주 vs 덜 오른 2등 후발주(순환매 진입후보) 자동 분류
+   */
+  function classifySectorLeadersAndFollowers(stocks) {
+    const clean = (stocks || []).filter((s) => s && s.closePrice > 0 && !isExcludedStock(s.code, s.name, true));
+    if (!clean.length) return { leaders: [], followers: [], others: [], summary: "분석 가능한 종목이 없습니다." };
+
+    const maxTval = Math.max(1, ...clean.map((s) => s.tradingValueEok || 0));
+    const scored = clean.map((s) => {
+      const chg = s.changeRate || 0;
+      const tval = s.tradingValueEok || 0;
+      // 대장력 점수: 상승률 + 거래대금(자금 유입 규모) 결합
+      const liqScore = Math.log10(tval + 1) * 4.2 + (tval / maxTval) * 6;
+      const leaderScore = chg * 1.35 + liqScore;
+      return { ...s, leaderScore };
+    });
+
+    // 1) 대장주 선별: 대장력 상위 & 상승(+3% 이상 또는 섹터 내 최상위 상승) 1~3종목
+    const byLeader = [...scored].sort((a, b) => b.leaderScore - a.leaderScore);
+    const leaders = [];
+    const leaderCodes = new Set();
+    for (const s of byLeader) {
+      if (leaders.length >= 3) break;
+      if (s.changeRate >= 4.0 || (leaders.length === 0 && s.changeRate > 0)) {
+        leaders.push({
+          ...s,
+          role: "LEADER",
+          overheated: s.changeRate >= 14.0,
+          roleBadge: s.changeRate >= 14.0 ? "👑 대장주 · 과열주의" : "👑 대장주"
+        });
+        leaderCodes.add(s.code);
+      }
+    }
+
+    const topLeader = leaders[0] || byLeader[0];
+    const topLeaderChg = topLeader ? topLeader.changeRate : 0;
+
+    // 2) 덜 오른 2등 후발주(순환매 진입후보): 대장주 제외, +0.5% ~ +8.5% 적정 상승 + 유동성 확보 + 대장 대비 괴리 존재
+    const followers = [];
+    const others = [];
+    for (const s of scored) {
+      if (leaderCodes.has(s.code)) continue;
+      const gapFromLeader = Math.round((topLeaderChg - s.changeRate) * 10) / 10;
+      const isSweetRise = s.changeRate >= 0.3 && s.changeRate <= 8.5;
+      const hasLiq = s.tradingValueEok >= 5 || s.tradingValueEok >= maxTval * 0.05;
+      const hasCatchupRoom = topLeaderChg >= 3.0 ? gapFromLeader >= 2.0 : s.changeRate > 0;
+
+      if (isSweetRise && hasLiq && hasCatchupRoom) {
+        // 순환매 매력도: +1.5~6% 구간 우대 + 거래대금 + 대장주와의 키맞추기 여력
+        const sweetBonus = (s.changeRate >= 1.5 && s.changeRate <= 6.0) ? 12 : 5;
+        const catchupScore = sweetBonus + Math.min(18, Math.max(0, gapFromLeader) * 1.1) + Math.log10(s.tradingValueEok + 1) * 5;
+        followers.push({
+          ...s,
+          role: "FOLLOWER",
+          gapFromLeader,
+          catchupScore: Math.round(catchupScore * 10) / 10,
+          roleBadge: "🥈 덜 오른 후발주"
+        });
+      } else {
+        others.push({ ...s, role: "OTHER", gapFromLeader });
+      }
+    }
+
+    followers.sort((a, b) => b.catchupScore - a.catchupScore);
+    others.sort((a, b) => b.changeRate - a.changeRate);
+
+    let summary = "";
+    if (topLeader && topLeader.changeRate >= 14.0 && followers.length) {
+      summary = `👑 대장주 <b>${topLeader.name}(+${topLeader.changeRate.toFixed(1)}%)</b> 급등 과열 — 추격 대신 <b>🥈 덜 오른 후발주 ${followers.length}종목</b> 순환매 주목!`;
+    } else if (topLeader && followers.length) {
+      summary = `👑 대장주 <b>${topLeader.name}(${topLeader.changeRate >= 0 ? "+" : ""}${topLeader.changeRate.toFixed(1)}%)</b> 주도 중 · 키맞추기 여력 있는 <b>🥈 후발주 ${followers.length}종목</b> 포착`;
+    } else if (topLeader) {
+      summary = `👑 대장주 <b>${topLeader.name}(${topLeader.changeRate >= 0 ? "+" : ""}${topLeader.changeRate.toFixed(1)}%)</b> 중심 흐름 (후발주 확산 대기)`;
+    } else {
+      summary = "뚜렷한 상승 주도주 없음 — 관망 구간";
+    }
+
+    return { leaders, followers, others, summary };
   }
 
   /**
@@ -3657,6 +3739,7 @@
     fetchStockNews,
     fetchLeadingSectors,
     fetchSectorStocks,
+    classifySectorLeadersAndFollowers,
     fetchConsensusAndResearch,
     buildHoldingAdvisor,
     analyzePriceAction,
