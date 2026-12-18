@@ -1627,7 +1627,7 @@
     const body = document.getElementById("filterBody");
     const open = body.style.display !== "none";
     body.style.display = open ? "none" : "block";
-    e.target.textContent = open ? "필터 펼치기 ▼" : "필터 접기 ▲";
+    e.target.textContent = open ? "🎯 필터 ▼" : "🎯 필터 ▲";
   });
 
   ["selStrategy", "rngScore", "fltMinervini", "fltStage2", "fltRs70", "fltVcp", "fltSqueeze", "fltDoubleBuy", "fltCloud", "fltPocket", "fltHtf", "fltWeekly", "fltObv", "fltSector", "fltMineFree", "fltIgnition", "fltStealth", "fltHigh52", "fltTurnaround", "inpListSearch", "selSort"].forEach((id) => {
@@ -1649,6 +1649,7 @@
       if (el) el.checked = false;
     });
     document.getElementById("inpListSearch").value = "";
+    state.activePreset = "ALL";
   }
 
   document.getElementById("btnResetFlt").addEventListener("click", () => {
@@ -1664,32 +1665,15 @@
       pill.classList.add("active");
       resetAllFilterInputs();
       const pr = pill.dataset.preset;
-      if (pr === "IGNITION") {
-        document.getElementById("fltIgnition").checked = true;
-      } else if (pr === "STEALTH") {
-        document.getElementById("fltStealth").checked = true;
-      } else if (pr === "HIGH52") {
-        document.getElementById("fltHigh52").checked = true;
-      } else if (pr === "TURNAROUND") {
-        document.getElementById("fltTurnaround").checked = true;
-      } else if (pr === "POCKET") {
-        document.getElementById("fltPocket").checked = true;
-      } else if (pr === "HTF") {
-        document.getElementById("fltHtf").checked = true;
-      } else if (pr === "LEADER_BO") {
-        document.getElementById("selStrategy").value = "BREAKOUT";
-        document.getElementById("fltMinervini").checked = true;
-        document.getElementById("fltRs70").checked = true;
-      } else if (pr === "PULLBACK") {
+      state.activePreset = pr;
+      if (pr === "PULLBACK") {
         document.getElementById("selStrategy").value = "PULLBACK";
         document.getElementById("fltStage2").checked = true;
-      } else if (pr === "VCP_SQZ") {
-        document.getElementById("fltVcp").checked = true;
-        document.getElementById("fltSqueeze").checked = true;
-      } else if (pr === "DOUBLE_BUY") {
-        document.getElementById("fltDoubleBuy").checked = true;
-      } else if (pr === "SECTOR") {
-        document.getElementById("fltSector").checked = true;
+      } else if (pr === "STEALTH") {
+        document.getElementById("fltStealth").checked = true;
+      } else if (pr === "TURNAROUND") {
+        document.getElementById("fltMineFree").checked = true;
+        document.getElementById("fltTurnaround").checked = true;
       }
       applyFilters();
     });
@@ -2000,6 +1984,8 @@
     let list = state.allResults.filter((r) => {
       if (r.totalScore < minScore) return false;
       if (kw && !r.meta.name.toLowerCase().includes(kw) && !r.meta.code.includes(kw)) return false;
+      if (state.activePreset === "IGNITION" && !(r.isIgnitionBar || r.isPocketPivot || r.strategyType === "돌파형" || r.strategyType === "VCP돌파" || r.isEp)) return false;
+      if (state.activePreset === "HIGH52" && !(r.isNearHigh52 || r.isVcp || r.isHighTightFlag)) return false;
       if (strat === "IGNITION" && !r.isIgnitionBar) return false;
       if (strat === "POCKET" && !r.isPocketPivot) return false;
       if (strat === "HTF" && !r.isHighTightFlag) return false;
@@ -2073,10 +2059,9 @@
           <div class="sc-meta">
             <span class="tag tag-strat">${r.strategyType}</span>
             <span class="tag">RS ${r.rsRating}</span>
-            <span class="tag">미너비니 ${r.minerviniPassed}/8</span>
             <span class="tag tag-risk">손절 -${r.tradePlan.riskPct}%</span>
+            ${supCls ? `<span class="tag tag-sup">🏦 쌍끌이</span>` : ""}
             ${r.isMineFree === false ? `<span class="tag" style="background:#FEF2F2;color:#DC2626;border-color:#FECACA;">💣 재무주의</span>` : ""}
-            <span class="tag ${supCls}">${supTxt}</span>
           </div>
         </div>`;
     }).join("");
