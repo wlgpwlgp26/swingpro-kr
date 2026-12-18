@@ -2575,7 +2575,7 @@
     const stage = analysis.stage;
 
     // ----------------------------------------------------------------
-    // 1) 물타기(- 손실) / 불타기(+ 수익) 단일 동적 판정 (100% 수치 근거)
+    // 1) 물타기(- 손실) / 불타기(+ 수익) 5대 정밀 기준 심사 (종목별 맞춤 이유·기준)
     // ----------------------------------------------------------------
     const mode = isProfit ? "FIRE" : "WATER";
     let verdict = "CAUTION"; // "OK" | "CAUTION" | "BLOCK"
@@ -2583,75 +2583,130 @@
     let verdictSummary = "";
     let recAddRatio = 0; // 기존 수량 대비 권장 추가 비율 (%)
     const modeEvidence = [];
+    const criteriaChecks = []; // [{ label, ok, detail }]
+    const pa = analysis.priceAction || {};
+    const dcr = analysis.dcr ?? 0.5;
+    const hasBearCandle = (pa.candles || []).some((c) => c.bias === "BEAR");
+    const lastIsBull = n ? rows[i].close > rows[i].open : false;
+    const instMcap = analysis.instMcapPct;
 
     if (mode === "WATER") {
-      // 손실 구간: 물타기 가능 여부 엄격 심사
+      // 손실 구간: 물타기 5대 정밀 기준 심사
       const hitStop = cur <= holding.stopLoss;
+      const deepLoss = retPct <= -10;
       const nearMa20 = ma20 > 0 && cur >= ma20 * 0.96 && cur <= ma20 * 1.03;
       const nearMa60 = ma60 > 0 && cur >= ma60 * 0.96 && cur <= ma60 * 1.04;
-      const hasSupport = nearMa20 || nearMa60 || analysis.aboveCloud;
-      const strongInstSell = f5 < -15 && o5 < -15;
-      const isDeficit = fnd && fnd.isProfitable === false;
+      const nearSup = pa.support1 > 0 && cur >= pa.support1 * 0.97 && cur <= pa.support1 * 1.03;
+      const hasSupport = nearMa20 || nearMa60 || nearSup || analysis.aboveCloud;
+      const strongInstSell = (f5 < -15 && o5 < -15) || (instMcap !== null && instMcap <= -0.35);
+      const isMineRisk = analysis.isMineFree === false || (fnd && fnd.isProfitable === false);
+      const noPanicBar = dcr >= 0.42 && !hasBearCandle;
 
-      modeEvidence.push(`현재 수익률 ${retPct.toFixed(2)}% (내 평단 ${Math.round(buyP).toLocaleString()}원 대비 ${Math.round(cur - buyP).toLocaleString()}원)`);
-      modeEvidence.push(`추세 구조: ${analysis.stageLabel} · 20일선(${Math.round(ma20).toLocaleString()}원) 대비 이격 ${disp20 >= 0 ? "+" : ""}${disp20}%`);
-      if (sup && sup.dates.length) {
-        modeEvidence.push(`5일 수급: 외국인 ${f5 >= 0 ? "+" : ""}${f5.toFixed(1)}억 / 기관 ${o5 >= 0 ? "+" : ""}${o5.toFixed(1)}억 (${sup.summaryText})`);
-      }
-      if (fnd && fnd.latestQuarter) modeEvidence.push(`실적 근거: ${fnd.summaryText}`);
+      const c1 = !hitStop && !deepLoss;
+      const c2 = stage === 2 || (stage === 1 && cur >= ma20 * 0.97);
+      const c3 = hasSupport && noPanicBar;
+      const c4 = !strongInstSell;
+      const c5 = !isMineRisk;
 
-      if (hitStop || stage === 4 || (strongInstSell && !analysis.aboveCloud) || retPct <= -10) {
+      criteriaChecks.push(
+        { label: "손절선·손실폭 방어", ok: c1, detail: hitStop ? `손절가(${Math.round(holding.stopLoss).toLocaleString()}원) 이탈` : deepLoss ? `손실 ${retPct.toFixed(1)}% (-10% 한계 초과)` : `손실 ${retPct.toFixed(1)}% (손절가 여유)` },
+        { label: "중장기 추세 생존", ok: c2, detail: stage === 4 ? `4단계 하락추세(150일선 하회)` : `${analysis.stageLabel}` },
+        { label: "핵심 지지선·반등형", ok: c3, detail: hasSupport ? (noPanicBar ? `${nearMa20 ? "20일선" : nearSup ? "핵심지지선" : nearMa60 ? "60일선" : "구름대"} 지지 유지` : "지지권이나 음봉/투매 진행중") : `지지선 이탈 (20일선 이격 ${disp20}%)` },
+        { label: "외인·기관 수급 방어", ok: c4, detail: strongInstSell ? `동반 매도 이탈 (5일 ${instFlow.toFixed(0)}억)` : (sup && sup.dates.length ? sup.summaryText : "수급 특이 이탈 없음") },
+        { label: "재무 지뢰 안전", ok: c5, detail: isMineRisk ? `${(analysis.mineRisks && analysis.mineRisks.length ? analysis.mineRisks.join(", ") : "최근 분기 적자")}` : "흑자·재무 양호" }
+      );
+      const passCnt = criteriaChecks.filter((x) => x.ok).length;
+
+      modeEvidence.push(`현재 손실 ${retPct.toFixed(2)}% (내 평단 ${Math.round(buyP).toLocaleString()}원 → 현재 ${Math.round(cur).toLocaleString()}원)`);
+      if (sup && sup.dates.length) modeEvidence.push(`5일 수급: 외인 ${f5 >= 0 ? "+" : ""}${f5.toFixed(1)}억 / 기관 ${o5 >= 0 ? "+" : ""}${o5.toFixed(1)}억`);
+
+      if (hitStop || deepLoss) {
         verdict = "BLOCK";
-        verdictTitle = "🚫 물타기 금지 (손절 · 리스크 방어 우선)";
+        verdictTitle = "🚫 물타기 절대 금지 (손절선 이탈 · 손실 한계 초과)";
         recAddRatio = 0;
-        const reasons = [];
-        if (hitStop) reasons.push(`설정 손절가(${Math.round(holding.stopLoss).toLocaleString()}원) 이미 이탈`);
-        if (stage === 4) reasons.push(`와인스타인 4단계 하락 추세(150일선 ${Math.round(ma150).toLocaleString()}원 하회)`);
-        if (strongInstSell) reasons.push(`외인·기관 동반 순매도(${instFlow.toFixed(0)}억)`);
-        if (retPct <= -10) reasons.push(`손실폭 -10% 초과(오닐·미너비니 최대 손절 원칙 위반 구간)`);
-        verdictSummary = `${reasons.join(" + ")} 상태입니다. 하락 추세에서의 물타기는 손실만 키울 확률이 높으므로 추가 매수를 중단하고, 기계적 손절 또는 반등 시 비중 축소를 권장합니다.`;
-      } else if (stage === 2 && hasSupport && !strongInstSell && !isDeficit && rsi <= 55) {
+        verdictSummary = `${hitStop ? `설정 손절가(${Math.round(holding.stopLoss).toLocaleString()}원)를 이미 이탈` : `손실폭(${retPct.toFixed(1)}%)이 최대 손절 기준(-10%)을 초과`}했습니다. 이 구간 물타기는 손실만 키우는 전형적인 '물림 패턴'이므로 추가 매수를 중단하고, 기계적 손절 또는 20일선(${Math.round(ma20).toLocaleString()}원) 회복 전까지 관망하세요.`;
+      } else if (stage === 4) {
+        verdict = "BLOCK";
+        verdictTitle = "🚫 물타기 금지 (4단계 역배열 하락 추세)";
+        recAddRatio = 0;
+        verdictSummary = `장기 추세선인 150일선(${Math.round(ma150).toLocaleString()}원) 아래 4단계 하락기에 진입했습니다. 떨어지는 칼날에 물을 타면 반등 없이 계단식 하락에 갇힐 위험이 크므로, 반등 시 평단 부근 정리 전략이 유리합니다.`;
+      } else if (isMineRisk) {
+        verdict = "BLOCK";
+        verdictTitle = "🚫 물타기 금지 (재무 지뢰 · 적자/고부채 위험)";
+        recAddRatio = 0;
+        verdictSummary = `${criteriaChecks[4].detail} 상태입니다. 재무가 취약한 종목은 손실 구간에서 유상증자·CB 발행 등 추가 악재 위험이 높으므로 물타기를 금지하고 리스크 관리에 집중하세요.`;
+      } else if (strongInstSell && !analysis.aboveCloud) {
+        verdict = "BLOCK";
+        verdictTitle = "🚫 물타기 금지 (외인·기관 동반 매도 이탈)";
+        recAddRatio = 0;
+        verdictSummary = `최근 5일간 외인·기관이 ${Math.round(instFlow).toLocaleString()}억 원 규모로 동반 순매도 중이며 구름대 아래입니다. 세력이 팔고 나가는 구간에서 개인 혼자 물타기하지 말고 수급이 순매수로 돌아설 때까지 기다리세요.`;
+      } else if (passCnt >= 4 && c1 && c2 && c3 && rsi <= 56) {
         verdict = "OK";
-        verdictTitle = "💧 조건부 분할 물타기 가능 (지지선 확인)";
-        recAddRatio = 40;
-        verdictSummary = `장기 2단계 상승 추세(150일선 ${Math.round(ma150).toLocaleString()}원 위)가 살아있고 ${nearMa20 ? "20일선" : nearMa60 ? "60일선" : "일목 구름대"} 지지권(RSI ${rsi})입니다. 지지선 이탈 시 전량 손절을 전제로 기존 수량의 30~50% 이내 1회 분할 물타기를 검토할 수 있습니다.`;
+        verdictTitle = `💧 조건부 1회 분할 물타기 가능 (5대 기준 ${passCnt}/5 충족)`;
+        recAddRatio = 35;
+        const supNm = nearMa20 ? `20일선(${Math.round(ma20).toLocaleString()}원)` : nearSup ? `핵심 지지선(${pa.support1.toLocaleString()}원)` : nearMa60 ? `60일선(${Math.round(ma60).toLocaleString()}원)` : "일목 구름대";
+        verdictSummary = `2단계 상승 추세·재무 안전·${supNm} 지지가 모두 확인되었습니다(RSI ${rsi}). ${supNm} 종가 이탈 시 전량 손절을 전제로 기존 수량의 30~40% 이내 1회 분할 물타기만 검토하세요.`;
       } else {
         verdict = "CAUTION";
-        verdictTitle = "⏸️ 물타기 보류 (양봉 반등 · 수급 유입 확인 대기)";
+        const failedNames = criteriaChecks.filter((x) => !x.ok).map((x) => x.label).join(", ");
+        verdictTitle = `⏸️ 물타기 보류 (${failedNames || "반등 양봉"} 미확인)`;
         recAddRatio = 0;
-        verdictSummary = `아직 확실한 지지 반등이나 외인·기관 순매수 전환이 확인되지 않았습니다. 성급한 물타기보다 20일선(${Math.round(ma20).toLocaleString()}원) 안착 또는 거래량 동반 양봉 출현 시까지 현금을 지키세요.`;
+        verdictSummary = `아직 물타기 5대 기준 중 [${failedNames || "양봉 반등"}]이 충족되지 않았습니다. 성급한 물타기보다 20일선(${Math.round(ma20).toLocaleString()}원) 위로 거래량 동반 양봉이 안착할 때까지 현금을 아끼세요.`;
       }
     } else {
-      // 수익 구간: 불타기(피라미딩) 가능 여부 심사
-      const overheated = rsi >= 75 || disp20 >= 15;
+      // 수익 구간: 불타기(피라미딩) 5대 정밀 기준 심사
+      const overheated = rsi >= 74 || disp20 >= 15;
       const reachedT1 = cur >= holding.target1;
-      const healthyPullOrBreak = analysis.isBreakout || analysis.isVcp || analysis.isPullback || (cur >= ma5 * 0.985 && ma5 > ma20);
+      const nearResistWall = pa.resist1 > cur && ((pa.resist1 / cur) - 1) * 100 <= 3.5;
+      const weakUpperWick = (dcr < 0.45 && disp20 > 4) || hasBearCandle;
+      const instSelling = (f5 < -15 && o5 < -15) || (instMcap !== null && instMcap <= -0.3);
+      const hasCushion = retPct >= 2.5 && stage === 2 && rs >= 65;
+      const healthySetup = analysis.isBreakout || analysis.isVcp || analysis.isPocketPivot || analysis.isIgnitionBar || analysis.isPullback || (cur >= ma5 * 0.985 && ma5 > ma20 && lastIsBull);
 
-      modeEvidence.push(`현재 수익률 +${retPct.toFixed(2)}% (평가손익 +${pnl.toLocaleString()}원)`);
-      modeEvidence.push(`추세·강도: ${analysis.stageLabel} · RS ${rs} · RSI(14) ${rsi} · 20일선 이격 +${disp20}%`);
-      if (sup && sup.dates.length) {
-        modeEvidence.push(`5일 수급: 외국인 ${f5 >= 0 ? "+" : ""}${f5.toFixed(1)}억 / 기관 ${o5 >= 0 ? "+" : ""}${o5.toFixed(1)}억`);
-      }
+      const c1 = !overheated;
+      const c2 = !reachedT1 && !nearResistWall;
+      const c3 = !weakUpperWick;
+      const c4 = hasCushion && healthySetup;
+      const c5 = !instSelling;
 
-      if (overheated || reachedT1) {
+      criteriaChecks.push(
+        { label: "단기 과열 없음", ok: c1, detail: overheated ? `과열 주의 (RSI ${rsi} · 20일 이격 +${disp20}%)` : `건강 구간 (RSI ${rsi} · 이격 +${disp20}%)` },
+        { label: "목표가·저항 여유", ok: c2, detail: reachedT1 ? `1차 목표(${Math.round(holding.target1).toLocaleString()}원) 이미 도달` : nearResistWall ? `바로 위 핵심 저항(${pa.resist1.toLocaleString()}원) 매물벽` : `상단 저항까지 여유 있음` },
+        { label: "캔들·윗꼬리 건전", ok: c3, detail: weakUpperWick ? `고점 윗꼬리/약세캔들 출회 (종가강도 ${Math.round(dcr * 100)}%)` : `종가강도 ${Math.round(dcr * 100)}% 양호` },
+        { label: "수익 쿠션·돌파/지지", ok: c4, detail: !hasCushion ? `수익 +${retPct.toFixed(1)}% (쿠션 +2.5%·2단계·RS65+ 필요)` : (healthySetup ? `2단계·RS ${rs} + 돌파/지지 타점` : `추가 돌파·5일선 지지 대기`) },
+        { label: "세력 수급 유지", ok: c5, detail: instSelling ? `외인·기관 차익 매도 이탈 (${instFlow.toFixed(0)}억)` : (sup && sup.dates.length ? sup.summaryText : "수급 이탈 없음") }
+      );
+      const passCnt = criteriaChecks.filter((x) => x.ok).length;
+
+      modeEvidence.push(`현재 수익 +${retPct.toFixed(2)}% (평가손익 +${pnl.toLocaleString()}원 · 내 평단 ${Math.round(buyP).toLocaleString()}원)`);
+      if (sup && sup.dates.length) modeEvidence.push(`5일 수급: 외인 ${f5 >= 0 ? "+" : ""}${f5.toFixed(1)}억 / 기관 ${o5 >= 0 ? "+" : ""}${o5.toFixed(1)}억`);
+
+      if (reachedT1 || overheated) {
         verdict = "BLOCK";
-        verdictTitle = "💰 불타기 자제 · 분할 익절 우선 구간";
+        verdictTitle = "💰 불타기 금지 · 분할 익절 우선 (과열/목표 도달)";
         recAddRatio = 0;
-        const why = [];
-        if (reachedT1) why.push(`1차 목표가(${Math.round(holding.target1).toLocaleString()}원) 도달`);
-        if (rsi >= 75) why.push(`RSI ${rsi} 단기 과매수`);
-        if (disp20 >= 15) why.push(`20일선 이격 +${disp20}% 과열`);
-        verdictSummary = `${why.join(" + ")} 상태입니다. 이 자리에서 추격 불타기를 하면 평단만 급격히 높아져 흔들림에 수익을 반납합니다. 보유 물량의 30~50%를 먼저 분할 익절하고, 나머지만 5일·10일선 추세 추종하세요.`;
-      } else if (stage === 2 && rs >= 70 && retPct >= 2.5 && rsi < 72 && instFlow >= -10 && healthyPullOrBreak) {
+        verdictSummary = `${reachedT1 ? `1차 목표가(${Math.round(holding.target1).toLocaleString()}원)에 도달` : `RSI ${rsi} / 20일선 이격 +${disp20}% 단기 과열 구간`}입니다. 여기서 불타기하면 평단이 급격히 높아져 작은 눌림에도 수익을 반납합니다. 30~50%를 먼저 익절하고 나머지만 트레일링하세요.`;
+      } else if (nearResistWall || weakUpperWick) {
+        verdict = "BLOCK";
+        verdictTitle = "🚫 불타기 금지 (저항 매물벽 · 고점 윗꼬리 출회)";
+        recAddRatio = 0;
+        verdictSummary = `${nearResistWall ? `바로 위 핵심 저항선(${pa.resist1.toLocaleString()}원)이 3.5% 이내로 막고` : `고점 부근 윗꼬리(종가강도 ${Math.round(dcr * 100)}%) 매물이 출회`}되고 있습니다. 저항을 거래량과 함께 종가로 완전히 돌파·안착하기 전까지 불타기를 금지하세요.`;
+      } else if (instSelling) {
+        verdict = "BLOCK";
+        verdictTitle = "🚫 불타기 금지 (외인·기관 차익실현 매도 이탈)";
+        recAddRatio = 0;
+        verdictSummary = `주가는 수익권(+${retPct.toFixed(1)}%)이나 최근 5일간 외인·기관이 ${Math.round(instFlow).toLocaleString()}억 원 순매도로 차익실현 중입니다. 추가 불타기 대신 손절선을 내 평단(${Math.round(buyP).toLocaleString()}원) 위로 올려 수익을 지키세요.`;
+      } else if (passCnt >= 4 && c1 && c2 && c4) {
         verdict = "OK";
-        verdictTitle = "🔥 피라미딩 불타기 적합 (추세 강화 구간)";
-        recAddRatio = 50;
-        verdictSummary = `2단계 상승 추세 + RS ${rs} 주도력 + 과열 전(RSI ${rsi}) 구간입니다. 리버모어·미너비니 피라미딩 원칙에 따라 기존 수량의 50% 이하로 불타기하되, 불타기 직후 '새 평단가'를 본절 손절선으로 올리면 무위험으로 수익을 극대화할 수 있습니다.`;
+        verdictTitle = `🔥 피라미딩 불타기 적합 (5대 기준 ${passCnt}/5 충족)`;
+        recAddRatio = 40;
+        verdictSummary = `수익 쿠션(+${retPct.toFixed(1)}%) + 과열 전(RSI ${rsi}) + 2단계 주도력(RS ${rs})이 모두 충족되었습니다. 기존 수량의 30~50% 이하로 불타기하되, 매수 직후 '새 평단가'를 본절 손절선으로 올려 무위험 수익 구조를 만드세요.`;
       } else {
         verdict = "CAUTION";
-        verdictTitle = "👀 수익 유지 · 추가 돌파 확인 후 불타기";
-        recAddRatio = 30;
-        verdictSummary = `수익권(+${retPct.toFixed(2)}%)이나 아직 폭발적인 돌파·수급 가속 단계는 아닙니다. 20일 고점(${Math.round(hi20).toLocaleString()}원)을 거래량 1.5배 이상으로 돌파하거나 5일선(${Math.round(ma5).toLocaleString()}원) 지지 반등 시 소액(30% 이내) 불타기를 검토하세요.`;
+        const failedNames = criteriaChecks.filter((x) => !x.ok).map((x) => x.label).join(", ");
+        verdictTitle = `👀 불타기 대기 (${failedNames || "추가 돌파"} 확인 필요)`;
+        recAddRatio = 25;
+        verdictSummary = `수익권(+${retPct.toFixed(1)}%)이나 아직 [${failedNames || "확실한 돌파/지지"}]이 부족합니다. 직전 20일 고점(${Math.round(hi20).toLocaleString()}원) 돌파 또는 5일선(${Math.round(ma5).toLocaleString()}원) 지지 양봉 확인 후 소액(25~30%) 불타기를 검토하세요.`;
       }
     }
 
@@ -2771,7 +2826,7 @@
 
     return {
       mode, isProfit, cur, buyP, qty, retPct, pnl,
-      verdict, verdictTitle, verdictSummary, recAddRatio, modeEvidence,
+      verdict, verdictTitle, verdictSummary, recAddRatio, modeEvidence, criteriaChecks,
       outlookLabel, outlookTone, outlookReasons,
       consensus, upsidePct,
       scenarios: {

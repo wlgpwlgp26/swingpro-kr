@@ -816,6 +816,15 @@
         <div style="font-weight:800; font-size:13px; margin-bottom:4px;">${adv.verdictTitle}</div>
         <div>${adv.verdictSummary}</div>
       </div>
+      ${adv.criteriaChecks && adv.criteriaChecks.length ? `
+      <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:7px 9px; margin-bottom:8px; font-size:11.5px; line-height:1.6;">
+        <div style="font-weight:800; color:#0E2A47; margin-bottom:4px;">📋 ${adv.isProfit ? "불타기" : "물타기"} 5대 정밀 심사 기준 (${adv.criteriaChecks.filter((x) => x.ok).length}/5 통과)</div>
+        ${adv.criteriaChecks.map((c) => `
+          <div style="display:flex; justify-content:space-between; gap:6px; border-bottom:1px dashed #F1F5F9; padding:2px 0;">
+            <span style="font-weight:700; color:${c.ok ? "#047857" : "#D92B2B"}; white-space:nowrap;">${c.ok ? "✅" : "❌"} ${c.label}</span>
+            <span style="color:#475569; text-align:right; font-size:11px;">${c.detail}</span>
+          </div>`).join("")}
+      </div>` : ""}
       <div style="font-size:11.5px; color:#334155; line-height:1.6; margin-bottom:6px;">
         ${adv.modeEvidence.map((e) => `• ${e}`).join("<br>")}
       </div>
