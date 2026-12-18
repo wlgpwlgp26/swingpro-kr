@@ -248,15 +248,14 @@
     return [...map.values()];
   }
 
-  // 작전주 · 세력주 매집 차트 정밀 탐지 엔진 (거래대금·시총 무관 순수 차트·거래량·OBV 분석)
+  // 작전주 · 세력주 매집 차트 정밀 탐지 엔진 (거래대금·시총 무관, 엄격 5단계 관문으로 상위 1~2% 정예만 추출)
   function analyzeWhaleAccumulation(meta, rows) {
-    if (!rows || rows.length < 70) return null;
+    if (!rows || rows.length < 80) return null;
     const n = rows.length;
     const last = rows[n - 1];
     const close = last.close;
-    if (!close || close <= 0) return null;
+    if (!close || close < 500) return null; // 500원 미만 초저가 왜곡 동전주 제외
 
-    // 이동평균 계산 헬퍼
     const sma = (len, offset = 0) => {
       const end = n - offset;
       const start = end - len;
@@ -275,17 +274,25 @@
     };
 
     const ma20 = sma(20);
+    const ma20Prev10 = sma(20, 10);
     const ma60 = sma(60);
     const ma120 = n >= 120 ? sma(120) : ma60;
     const ma224 = n >= 224 ? sma(224) : ma120;
-    if (!ma20 || !ma60) return null;
+    if (!ma20 || !ma60 || !ma20Prev10) return null;
 
-    // 0) 배제 필터: 이미 단기 과열 급등 완료되었거나(설거지 위험) 자유낙하 신저가 폭락 제외
+    const vol5 = volSma(5);
+    const vol20 = volSma(20);
+    const vol60 = volSma(60);
+    // 거래정지 직전·유령 호가(20일 평균 거래량 5,000주 미만) 제외 → 가짜 5배 거래량 왜곡 차단
+    if (vol20 < 5000) return null;
+
+    // [관문 1] 이미 급등 완료(설거지 위험) 및 하락 추세 투매 배제
     const disp20 = ((close / ma20) - 1) * 100;
     const ret20 = rows[n - 21] && rows[n - 21].close > 0 ? ((close / rows[n - 21].close) - 1) * 100 : 0;
-    if (disp20 > 22 || ret20 > 45) return null; // 이미 발사 완료·과열 제외
+    if (disp20 > 18 || ret20 > 35) return null;
+    if (close < ma20 * 0.96 || ma20 < ma20Prev10 * 0.965) return null; // 20일선 이탈 하락세 제외
 
-    // 1년(최대 240봉) 고저 및 60일 박스권 계산
+    // 1년(최대 240봉) 고저 및 40/60일 공구리 박스권 계산
     const lookYear = Math.min(n, 240);
     let high52 = 0, low52 = Infinity;
     for (let i = n - lookYear; i < n; i++) {
@@ -293,7 +300,7 @@
       if (rows[i].low > 0 && rows[i].low < low52) low52 = rows[i].low;
     }
     const pos52 = high52 > low52 ? (close - low52) / (high52 - low52) : 0.5;
-    if (pos52 > 0.72) return null; // 이미 연고점 부근 고점권 종목 제외
+    if (pos52 > 0.58) return null; // 진짜 바닥~중하단 매집 구간만 허용
 
     let boxHigh60 = 0, boxLow60 = Infinity;
     let boxHigh40 = 0, boxLow40 = Infinity;
@@ -307,19 +314,10 @@
     }
     const boxRange60 = boxLow60 > 0 ? ((boxHigh60 - boxLow60) / boxLow60) * 100 : 99;
     const boxRange40 = boxLow40 > 0 ? ((boxHigh40 - boxLow40) / boxLow40) * 100 : 99;
+    if (boxRange40 > 26 && boxRange60 > 32) return null; // 박스권 횡보가 아닌 난잡한 차트 제외
+    if (close <= boxLow60 * 1.03) return null; // 바닥 지지 반등 없이 신저가에 붙어있는 종목 제외
 
-    // 최근 60일 신저가 이탈 하락 칼날 제외
-    const vol5 = volSma(5);
-    const vol20 = volSma(20);
-    const vol60 = volSma(60);
-    if (close <= boxLow60 * 1.01 && last.close < last.open && vol20 > 0 && last.volume > vol20 * 1.5) {
-      return null;
-    }
-
-    let score = 0;
-    const signals = [];
-
-    // 1) 매집봉 탐지 (최근 60봉 내 거래량 2.6배+ 급증 양봉 또는 윗꼬리 매물소화봉)
+    // [관문 2] 진짜 매집봉 탐지 (거래량 3.5배+ & 장중 +7%+ & 종가 방어 & 이후 저점 이탈 없음)
     let accumBarCount = 0;
     let upperShadowSpikeCount = 0;
     let spikeVolSum = 0;
@@ -329,7 +327,6 @@
       const r = rows[i];
       const prev = rows[i - 1];
       if (!prev || prev.close <= 0) continue;
-      // 해당 시점 직전 20일 평균 거래량
       let v20Local = 0;
       for (let j = i - 20; j < i; j++) v20Local += (rows[j].volume || 0);
       v20Local /= 20;
@@ -341,49 +338,26 @@
       const rng = Math.max(1, r.high - r.low);
       const upperShadow = (r.high - Math.max(r.open, r.close)) / rng;
 
-      // 조건: 거래량 2.6배 이상 + 장중 고가 +4.5% 이상 + 종가 급락(-3% 이하) 아닌 경우
-      if (vRatio >= 2.6 && highPct >= 4.5 && closePct >= -2.5) {
-        // 연속 봉은 1회로 묶어 중복 카운트 방지
-        if (lastSpikeIdx < 0 || i - lastSpikeIdx >= 3) {
+      // 엄격 기준: 거래량 3.5배 이상 + 장중 고가 +7% 이상 + 종가 -1% 이상 방어(투매 음봉 제외)
+      if (vRatio >= 3.5 && highPct >= 7.0 && closePct >= -1.0) {
+        // 사후 검증: 매집봉 출현 이후 종가가 그날 저점 -7% 아래로 무너졌으면 설거지(가짜)로 탈락!
+        let brokeFloor = false;
+        for (let f = i + 1; f < n; f++) {
+          if (rows[f].close < r.low * 0.93) { brokeFloor = true; break; }
+        }
+        if (brokeFloor) continue;
+
+        if (lastSpikeIdx < 0 || i - lastSpikeIdx >= 4) {
           accumBarCount++;
           spikeVolSum += r.volume;
           lastSpikeIdx = i;
           if (vRatio > maxVolRatio) maxVolRatio = vRatio;
-          if (upperShadow >= 0.35 && highPct >= 6.0) upperShadowSpikeCount++;
+          if (upperShadow >= 0.38 && highPct >= 8.0) upperShadowSpikeCount++;
         }
       }
     }
 
-    if (accumBarCount >= 3) {
-      score += 30;
-      signals.push(`매집봉 ${accumBarCount}회(최대 ${maxVolRatio.toFixed(1)}배)`);
-    } else if (accumBarCount === 2) {
-      score += 22;
-      signals.push(`매집봉 2회(${maxVolRatio.toFixed(1)}배)`);
-    } else if (accumBarCount === 1 && maxVolRatio >= 3.5) {
-      score += 12;
-      signals.push(`대량 매집봉(${maxVolRatio.toFixed(1)}배)`);
-    }
-    if (upperShadowSpikeCount >= 1) {
-      score += 6;
-      signals.push(`윗꼬리 매물테스트`);
-    }
-
-    // 2) 바닥 공구리 횡보 (낮은 연중 위치 + 타이트한 박스권)
-    if (pos52 <= 0.45) {
-      score += 14;
-      signals.push(`바닥권(${Math.round(pos52 * 100)}%)`);
-    } else if (pos52 <= 0.62) {
-      score += 7;
-    }
-    if (boxRange40 <= 22 || boxRange60 <= 28) {
-      score += 16;
-      signals.push(`공구리 횡보(${Math.round(Math.min(boxRange40, boxRange60))}%)`);
-    } else if (boxRange40 <= 30 || boxRange60 <= 36) {
-      score += 9;
-    }
-
-    // 3) OBV 숨은 매집 다이버전스 (가격은 횡보/약세인데 OBV는 60일 고점권 상승)
+    // [관문 3] OBV 숨은 매집 · 거래량 건조 · 이평 밀집/224선 구조 검증
     const obvStart = Math.max(0, n - 70);
     let obv = 0;
     let obv60High = -Infinity, obv60Low = Infinity;
@@ -399,54 +373,70 @@
     }
     const obvPos = obv60High > obv60Low ? (obv - obv60Low) / (obv60High - obv60Low) : 0.5;
     const priceChg40 = rows[n - 41] && rows[n - 41].close > 0 ? ((close / rows[n - 41].close) - 1) * 100 : 0;
-    const hasObvAccum = obv > obvAtStart40 && obvPos >= 0.78 && priceChg40 <= 12;
-    if (hasObvAccum) {
-      score += 16;
-      signals.push("OBV 숨은매집");
-    } else if (obv > obvAtStart40 && obvPos >= 0.65) {
-      score += 7;
+    const hasObvAccum = obv > obvAtStart40 && obvPos >= 0.85 && priceChg40 <= 12;
+
+    // 핵심 필수 관문: 진짜 매집봉 2회 이상 OR (초대형 5배+ 매집봉 1회 + OBV 숨은매집)
+    if (!(accumBarCount >= 2 || (accumBarCount === 1 && maxVolRatio >= 5.0 && hasObvAccum))) {
+      return null;
     }
 
-    // 4) 거래량 건조 (매집봉 이후 거래량 말라붙으며 바닥 지지)
     const spikeAvgVol = accumBarCount > 0 ? spikeVolSum / accumBarCount : 0;
-    const isVolDry = (spikeAvgVol > 0 && vol5 <= spikeAvgVol * 0.35 && close >= boxLow60 * 1.02)
-      || (vol60 > 0 && vol5 <= vol60 * 0.65 && close >= ma20 * 0.96);
-    if (isVolDry) {
-      score += 12;
-      signals.push("거래량 건조·지지");
-    }
+    const isVolDry = spikeAvgVol > 0 && vol5 <= spikeAvgVol * 0.25 && vol5 <= vol20 * 0.82;
 
-    // 5) 이평선 밀집 수렴 & 224일선(장기선) 돌파·임박
     const maVals = [ma20, ma60, ma120].filter((x) => x && x > 0);
     const maSpread = maVals.length >= 2 ? ((Math.max(...maVals) - Math.min(...maVals)) / Math.min(...maVals)) * 100 : 99;
-    const isMaCoiled = maSpread <= 9.5;
-    if (isMaCoiled) {
-      score += 10;
-      signals.push(`이평 밀집(${maSpread.toFixed(1)}%)`);
-    }
+    const isMaCoiled = maSpread <= 7.5;
+
     const ratio224 = ma224 > 0 ? close / ma224 : 0;
-    const isNear224 = ratio224 >= 0.93 && ratio224 <= 1.12;
-    if (isNear224 && close >= ma20 * 0.97) {
-      score += 10;
-      signals.push(ratio224 >= 1.0 ? "224일선 안착" : "224일선 돌파임박");
+    const isNear224 = ratio224 >= 0.95 && ratio224 <= 1.09 && close >= ma20;
+
+    // [관문 4] 3대 구조 확인(OBV 매집 / 거래량 건조 / 이평밀집·224선) 중 최소 2개 이상 동시 충족 필수!
+    const structHits = (hasObvAccum ? 1 : 0) + (isVolDry ? 1 : 0) + ((isMaCoiled || isNear224) ? 1 : 0);
+    if (structHits < 2) return null;
+
+    // 정밀 점수 산출 (0~100점)
+    let score = 0;
+    const signals = [];
+
+    if (accumBarCount >= 3) {
+      score += 32;
+      signals.push(`매집봉 ${accumBarCount}회(${maxVolRatio.toFixed(1)}배)`);
+    } else if (accumBarCount === 2) {
+      score += 24;
+      signals.push(`매집봉 2회(${maxVolRatio.toFixed(1)}배)`);
+    } else {
+      score += 18;
+      signals.push(`초대형 매집봉(${maxVolRatio.toFixed(1)}배)`);
+    }
+    if (upperShadowSpikeCount >= 1) {
+      score += 6;
+      signals.push("윗꼬리 매물소화");
     }
 
-    // 6) 최근 15일 내 개미털기(Spring) 후 반등 보너스
+    if (pos52 <= 0.42) { score += 12; signals.push(`저점권(${Math.round(pos52 * 100)}%)`); }
+    else { score += 6; }
+
+    const tightBox = Math.min(boxRange40, boxRange60);
+    if (tightBox <= 18) { score += 14; signals.push(`초밀집 공구리(${Math.round(tightBox)}%)`); }
+    else if (tightBox <= 24) { score += 10; signals.push(`공구리 횡보(${Math.round(tightBox)}%)`); }
+    else { score += 5; }
+
+    if (hasObvAccum) { score += 14; signals.push("OBV 숨은매집"); }
+    if (isVolDry) { score += 12; signals.push("거래량 완전건조"); }
+    if (isMaCoiled) { score += 10; signals.push(`이평 밀집(${maSpread.toFixed(1)}%)`); }
+    if (isNear224) { score += 10; signals.push(ratio224 >= 1.0 ? "224일선 안착" : "224일선 돌파임박"); }
+
     let hadSpring = false;
     for (let i = n - 15; i < n - 1; i++) {
-      if (rows[i].low < ma20 * 0.96 && rows[i].close < ma20) {
-        if (close >= ma20 * 1.005) { hadSpring = true; break; }
+      if (rows[i].low < ma20 * 0.96 && rows[i].close < ma20 && close >= ma20 * 1.005) {
+        hadSpring = true; break;
       }
     }
-    if (hadSpring && accumBarCount >= 1) {
-      score += 6;
-      signals.push("개미털기 반등");
-    }
+    if (hadSpring) { score += 6; signals.push("개미털기 반등"); }
 
-    // 최소 기준: 매집 흔적(매집봉 또는 OBV 숨은매집)이 반드시 1개 이상 있어야 통과
-    if (accumBarCount === 0 && !hasObvAccum) return null;
     const finalScore = Math.min(100, Math.round(score));
-    if (finalScore < 55) return null;
+    // [관문 5] 최소 75점 이상 A급 정예 매집 차트만 최종 통과
+    if (finalScore < 75) return null;
 
     // 최근 60일 거래량 가중 평균가 (세력 추정 평단가 VWAP60)
     let pvSum = 0, vSum = 0;
@@ -459,13 +449,12 @@
     const estAvgPrice = vSum > 0 ? Math.round(pvSum / vSum) : Math.round(ma60);
     const gapFromAvgPct = estAvgPrice > 0 ? Math.round(((close / estAvgPrice) - 1) * 1000) / 10 : 0;
 
-    // 매집 단계 판정
     let phase = "BASE";
     let phaseLabel = "🧱 공구리 바닥";
-    if (finalScore >= 75 && (isMaCoiled || isNear224) && close >= ma20 * 0.98) {
+    if (finalScore >= 86 && (isMaCoiled || isNear224) && isVolDry && close >= ma20) {
       phase = "READY";
       phaseLabel = "🔥 발사 임박";
-    } else if (accumBarCount >= 2 || (accumBarCount >= 1 && hasObvAccum)) {
+    } else if (accumBarCount >= 2 || hasObvAccum) {
       phase = "ACCUM";
       phaseLabel = "🧲 세력 매집중";
     }
@@ -483,7 +472,7 @@
       phaseLabel,
       accumBarCount,
       maxVolRatio: Math.round(maxVolRatio * 10) / 10,
-      boxRange: Math.round(Math.min(boxRange40, boxRange60)),
+      boxRange: Math.round(tightBox),
       pos52Pct: Math.round(pos52 * 100),
       estAvgPrice,
       gapFromAvgPct,
@@ -1588,46 +1577,104 @@
   }
 
   /**
-   * 차트 위 직접 표시용 매수(▲) · 매도(▼) 화살표 시그널 & 조정 가능 위치(눌림목 존) 계산
+   * 차트 위 직접 표시용 핵심 매수(▲) · 매도(▼) 화살표 시그널 & 조정 가능 위치(눌림목 존) 계산
+   * - 포지션 상태 머신(매수→보유→매도 교대)으로 잡신호 제거, 진짜 사야/팔아야 할 핵심 변곡점에만 표시
    */
   function computeChartSignals(rows, ind, priceAction = null) {
     const out = { markers: [], pullbackZone: null };
     const n = rows ? rows.length : 0;
-    if (!rows || n < 25 || !ind) return out;
+    if (!rows || n < 30 || !ind) return out;
 
     const markers = [];
-    let lastBuyIdx = -10, lastSellIdx = -10;
-    const sIdx = Math.max(20, n - 180);
+    let holding = false;
+    let entryPrice = 0;
+    let peakPrice = 0;
+    let entryIdx = -99;
+    let lastSignalIdx = -20;
+    const sIdx = Math.max(25, n - 180);
 
     for (let k = sIdx; k < n; k++) {
       const r = rows[k], prev = rows[k - 1];
-      const ma5 = ind.ma5[k], ma10 = ind.ma10[k], ma20 = ind.ma20[k], ma60 = ind.ma60[k];
+      const ma5 = ind.ma5[k], ma20 = ind.ma20[k], ma60 = ind.ma60[k];
+      const ma20Prev5 = ind.ma20[k - 5];
       const rsi = ind.rsi14[k] ?? 50;
       const vr = ind.volRatio20[k] ?? 1;
       const dcr = ind.dcr ? (ind.dcr[k] ?? 0.5) : (r.high > r.low ? (r.close - r.low) / (r.high - r.low) : 0.5);
-      if (!ma5 || !ma20) continue;
+      const macdH = ind.macdHist ? ind.macdHist[k] : null;
+      const macdHPrev = ind.macdHist ? ind.macdHist[k - 1] : null;
+      if (!ma5 || !ma20 || !ma20Prev5) continue;
 
-      let prevHi20 = 0;
-      for (let j = Math.max(0, k - 20); j < k; j++) if (rows[j].high > prevHi20) prevHi20 = rows[j].high;
-
-      // 매수 화살표 (▲): 돌파 / 포켓피벗 / 정배열 20일선 눌림 반등 양봉
-      const isBo = r.close >= prevHi20 * 0.992 && r.close > r.open && dcr >= 0.55 && vr >= 1.5 && r.close > ma20 && rsi <= 73;
-      const isPb = ma5 > ma20 && (!ma60 || ma20 >= ma60 * 0.98) && Math.abs(r.low - ma20) / ma20 <= 0.025 && r.close > ma20 && r.close > r.open && dcr >= 0.55 && rsi >= 40 && rsi <= 63;
-      if ((isBo || isPb) && k - lastBuyIdx >= 5) {
-        markers.push({ idx: k, type: "BUY", tag: isBo ? "돌파" : "눌림" });
-        lastBuyIdx = k;
-        continue;
-      }
-
-      // 매도/익절 화살표 (▼): 과열 고점 음봉·유성형 / 20일선 이탈 장대음봉
       const disp20 = ((r.close / ma20) - 1) * 100;
+      const bodyPct = r.open > 0 ? ((r.close - r.open) / r.open) * 100 : 0;
       const range = Math.max(1e-6, r.high - r.low);
       const upperWick = r.high - Math.max(r.open, r.close);
-      const isOverheatTop = (rsi >= 74 || disp20 >= 16) && (r.close < r.open || (upperWick / range >= 0.52 && dcr < 0.42));
-      const isBreak20 = prev.close >= ma20 && r.close < ma20 * 0.985 && r.close < r.open && vr >= 1.35 && dcr <= 0.35;
-      if ((isOverheatTop || isBreak20) && k - lastSellIdx >= 5) {
-        markers.push({ idx: k, type: "SELL", tag: isOverheatTop ? "과열" : "이탈" });
-        lastSellIdx = k;
+
+      if (!holding) {
+        if (k - lastSignalIdx < 10) continue; // 직전 청산 후 10봉 쿨다운 (잦은 매매 방지)
+
+        let prevHi20 = 0;
+        for (let j = Math.max(0, k - 20); j < k; j++) if (rows[j].high > prevHi20) prevHi20 = rows[j].high;
+        const ma20Rising = ma20 >= ma20Prev5 * 0.998;
+        const macdUp = macdH !== null && macdHPrev !== null ? (macdH > macdHPrev) : true;
+
+        // 1) 진짜 돌파 매수: 20일 신고가 돌파 + 거래량 2.0배+ + 강한 양봉(몸통 2.5%+, 종가강도 65%+) + 과열 아님
+        const isStrongBo = r.close >= prevHi20 * 0.998 && bodyPct >= 2.5 && dcr >= 0.65 && vr >= 2.0
+          && ma20Rising && r.close > ma20 && (!ma60 || ma20 >= ma60 * 0.99) && rsi <= 68 && disp20 <= 12;
+
+        // 2) 진짜 눌림 반등: 명확한 정배열(5>20>60) + 20일선 터치 후 강한 양봉 반등 + 건전한 RSI(42~58)
+        const isStrongPb = ma5 > ma20 && ma60 && ma20 > ma60 && ma20Rising
+          && r.low <= ma20 * 1.015 && r.close >= ma20 * 1.005 && bodyPct >= 1.8
+          && dcr >= 0.68 && (vr >= 1.25 || r.close > prev.high) && rsi >= 42 && rsi <= 58;
+
+        // 3) 바닥 추세 전환: 20일선 하회하다가 거래량 2.2배+ 강한 양봉으로 돌파 안착 + MACD 상승전환
+        const isReversal = prev.close < ma20 && r.close > ma20 * 1.015 && bodyPct >= 3.0
+          && dcr >= 0.70 && vr >= 2.2 && rsi >= 45 && rsi <= 64 && macdUp && (macdH === null || macdH > 0);
+
+        if (isStrongBo || isStrongPb || isReversal) {
+          const tag = isStrongBo ? "돌파" : isStrongPb ? "눌림" : "반전";
+          markers.push({ idx: k, type: "BUY", tag });
+          holding = true;
+          entryPrice = r.close;
+          peakPrice = r.high;
+          entryIdx = k;
+          lastSignalIdx = k;
+        } else if (
+          // 보유 중이 아니더라도 큰 추세 붕괴(20·60일선 동시 이탈 투매) 시 1회 경고 화살표
+          k - lastSignalIdx >= 22 && prev.close >= ma20 && r.close < ma20 * 0.975
+          && (!ma60 || r.close < ma60) && bodyPct <= -3.5 && vr >= 2.0 && dcr <= 0.30
+        ) {
+          markers.push({ idx: k, type: "SELL", tag: "이탈" });
+          lastSignalIdx = k;
+        }
+      } else {
+        if (r.high > peakPrice) peakPrice = r.high;
+        const retPct = entryPrice > 0 ? ((r.close / entryPrice) - 1) * 100 : 0;
+        const ddFromPeak = peakPrice > 0 ? ((r.close / peakPrice) - 1) * 100 : 0;
+        const heldBars = k - entryIdx;
+
+        // 1) 진짜 손절: 진입가 대비 종가 -7% 이상 하락
+        const isStopLoss = retPct <= -7.0;
+
+        // 2) 진짜 고점 익절: +12% 이상 수익 상태에서 과열(RSI 76+ / 이격 18%+) + 음봉/긴윗꼬리, 또는 고점 대비 -7% 트레일링 이탈
+        const isTakeProfit = (retPct >= 12.0 && (
+          ((rsi >= 76 || disp20 >= 18) && (r.close < r.open || (upperWick / range >= 0.55 && dcr < 0.40)))
+          || (ddFromPeak <= -7.0 && r.close < ma5)
+        ));
+
+        // 3) 진짜 추세 이탈 매도: 4봉 이상 보유 후 20일선 명확 이탈(2연속 20일선 하회 또는 거래량 동반 장대음봉 이탈)
+        const isTrendBreak = heldBars >= 4 && (
+          (r.close < ma20 * 0.98 && prev.close < ma20)
+          || (r.close < ma20 * 0.975 && bodyPct <= -2.8 && vr >= 1.4 && dcr <= 0.35)
+        );
+
+        if (isStopLoss || isTakeProfit || isTrendBreak) {
+          const tag = isTakeProfit ? "익절" : isStopLoss ? "손절" : "매도";
+          markers.push({ idx: k, type: "SELL", tag });
+          holding = false;
+          entryPrice = 0;
+          peakPrice = 0;
+          lastSignalIdx = k;
+        }
       }
     }
     out.markers = markers;
