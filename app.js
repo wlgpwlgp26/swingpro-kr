@@ -1698,8 +1698,9 @@
             <span><b>${x.closePrice.toLocaleString()}원</b> <span class="${chgCls}" style="font-weight:700;">${chgStr}</span></span>
             <span style="color:#475569; font-size:11px;">시총 ${mcapStr} · 대금 ${tvalStr}</span>
           </div>
-          <div style="font-size:11px; color:#5B21B6; font-weight:700; margin-bottom:5px;">
+          <div style="font-size:11px; color:#5B21B6; font-weight:700; margin-bottom:5px; line-height:1.45;">
             🎯 세력 추정평단 ${x.estAvgPrice.toLocaleString()}원 (괴리 ${gapStr}) · 연중위치 ${x.pos52Pct}%
+            ${x.zoneLow && x.zoneHigh ? `<br><span style="color:#475569; font-weight:600;">🧱 핵심 매집대 ${x.zoneLow.toLocaleString()}~${x.zoneHigh.toLocaleString()}원 (${x.anchorDays || 60}일 POC+매집봉)</span>` : ""}
           </div>
           <div class="sc-meta">${tags}</div>
         </div>

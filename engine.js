@@ -321,6 +321,8 @@
     let accumBarCount = 0;
     let upperShadowSpikeCount = 0;
     let spikeVolSum = 0;
+    let spikeBodyPvSum = 0;
+    let firstSpikeIdx = -1;
     let lastSpikeIdx = -1;
     let maxVolRatio = 0;
     for (let i = Math.max(20, n - 60); i < n; i++) {
@@ -350,6 +352,10 @@
         if (lastSpikeIdx < 0 || i - lastSpikeIdx >= 4) {
           accumBarCount++;
           spikeVolSum += r.volume;
+          // 윗꼬리 왜곡을 배제한 몸통 중심가((시가+종가)/2)로 매집봉 체결 단가 누적
+          const bodyMid = (r.open + r.close) / 2;
+          spikeBodyPvSum += bodyMid * r.volume;
+          if (firstSpikeIdx < 0) firstSpikeIdx = i;
           lastSpikeIdx = i;
           if (vRatio > maxVolRatio) maxVolRatio = vRatio;
           if (upperShadow >= 0.38 && highPct >= 8.0) upperShadowSpikeCount++;
@@ -438,15 +444,70 @@
     // [관문 5] 최소 75점 이상 A급 정예 매집 차트만 최종 통과
     if (finalScore < 75) return null;
 
-    // 최근 60일 거래량 가중 평균가 (세력 추정 평단가 VWAP60)
-    let pvSum = 0, vSum = 0;
-    for (let i = n - 60; i < n; i++) {
-      const tp = (rows[i].high + rows[i].low + rows[i].close) / 3;
-      const v = rows[i].volume || 0;
-      pvSum += tp * v;
-      vSum += v;
+    // 정밀 세력 추정 평단가: [매집 시작점 앵커 구간 최대 매물대 POC(70%) + 매집봉 몸통 중심 평단(30%)]
+    // 1) 매집 시작점(Anchor) 산출: 최근 90일 저점일 또는 첫 매집봉일 중 앞선 시점 (최소 40일~최대 110일)
+    const lookAnchor = Math.min(n, 90);
+    let low90 = Infinity, low90Idx = n - lookAnchor;
+    for (let i = n - lookAnchor; i < n; i++) {
+      if (rows[i].low > 0 && rows[i].low < low90) { low90 = rows[i].low; low90Idx = i; }
     }
-    const estAvgPrice = vSum > 0 ? Math.round(pvSum / vSum) : Math.round(ma60);
+    const rawAnchor = firstSpikeIdx >= 0 ? Math.min(firstSpikeIdx, low90Idx) - 5 : low90Idx - 5;
+    const anchorIdx = Math.max(Math.max(0, n - 110), Math.min(n - 40, rawAnchor));
+    const anchorDays = n - anchorIdx;
+
+    // 2) 매집 구간 내 24구간 가격대별 매물대(Volume Profile) → 최대 매물대 POC & 핵심 매집 구간(55% Value Area)
+    let minP = Infinity, maxP = 0;
+    for (let i = anchorIdx; i < n; i++) {
+      const bLow = Math.min(rows[i].open, rows[i].close);
+      const bHigh = Math.max(rows[i].open, rows[i].close);
+      if (rows[i].low > 0 && rows[i].low < minP) minP = rows[i].low;
+      if (bHigh > maxP) maxP = bHigh;
+    }
+    if (maxP <= minP) { minP = close * 0.95; maxP = close * 1.05; }
+    const BINS = 24;
+    const binStep = (maxP - minP) / BINS;
+    const bins = new Float64Array(BINS);
+    let totalBinVol = 0;
+    for (let i = anchorIdx; i < n; i++) {
+      const r = rows[i];
+      const v = r.volume || 0;
+      if (v <= 0) continue;
+      // 윗꼬리 추격 왜곡을 줄이기 위해 몸통(시가~종가) 및 아래꼬리 영역에 거래량 배분
+      const lo = Math.min(r.low, r.open, r.close);
+      const hi = Math.max(r.open, r.close);
+      // 양봉/보합은 1.0배, 하락 음봉은 0.55배 가중치로 매집 단가 편향 보정
+      const wVol = r.close >= r.open ? v : v * 0.55;
+      const bStart = Math.max(0, Math.min(BINS - 1, Math.floor((lo - minP) / binStep)));
+      const bEnd = Math.max(bStart, Math.min(BINS - 1, Math.floor((hi - minP) / binStep)));
+      const perBin = wVol / (bEnd - bStart + 1);
+      for (let b = bStart; b <= bEnd; b++) {
+        bins[b] += perBin;
+        totalBinVol += perBin;
+      }
+    }
+
+    let pocBin = 0, maxBinVol = -1;
+    for (let b = 0; b < BINS; b++) {
+      if (bins[b] > maxBinVol) { maxBinVol = bins[b]; pocBin = b; }
+    }
+    const pocPrice = minP + (pocBin + 0.5) * binStep;
+
+    // POC 중심으로 좌우 확장하며 누적 거래량 55% 핵심 매집 방어 구간 산출
+    let loBin = pocBin, hiBin = pocBin, accVol = bins[pocBin];
+    const targetVol = totalBinVol * 0.55;
+    while (accVol < targetVol && (loBin > 0 || hiBin < BINS - 1)) {
+      const leftV = loBin > 0 ? bins[loBin - 1] : -1;
+      const rightV = hiBin < BINS - 1 ? bins[hiBin + 1] : -1;
+      if (leftV >= rightV && loBin > 0) { loBin--; accVol += bins[loBin]; }
+      else if (hiBin < BINS - 1) { hiBin++; accVol += bins[hiBin]; }
+      else break;
+    }
+    const zoneLow = roundKrxPrice(minP + loBin * binStep);
+    const zoneHigh = roundKrxPrice(minP + (hiBin + 1) * binStep);
+
+    // 3) 매집봉 몸통 중심 평단(30%) + 매집 구간 최대 매물대 POC(70%) 결합
+    const spikeBodyAvg = spikeVolSum > 0 ? (spikeBodyPvSum / spikeVolSum) : pocPrice;
+    const estAvgPrice = roundKrxPrice(pocPrice * 0.70 + spikeBodyAvg * 0.30);
     const gapFromAvgPct = estAvgPrice > 0 ? Math.round(((close / estAvgPrice) - 1) * 1000) / 10 : 0;
 
     let phase = "BASE";
@@ -475,6 +536,10 @@
       boxRange: Math.round(tightBox),
       pos52Pct: Math.round(pos52 * 100),
       estAvgPrice,
+      pocPrice: roundKrxPrice(pocPrice),
+      zoneLow,
+      zoneHigh,
+      anchorDays,
       gapFromAvgPct,
       hasObvAccum,
       isVolDry,
