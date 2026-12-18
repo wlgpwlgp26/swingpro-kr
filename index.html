@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>LDH투자 · 국내 스윙</title>
-  <link rel="stylesheet" href="style.css?v=34" />
+  <link rel="stylesheet" href="style.css?v=35" />
 </head>
 <body>
   <!-- LDH투자 MTS 스타일 딥 네이비 상단 헤더 -->
   <header class="app-header">
     <div class="row" style="gap:7px;">
       <span class="kis-brand"><span class="kis-mark">LDH</span>LDH투자</span>
-      <span class="ver-pill">v2.8</span>
+      <span class="ver-pill">v2.9</span>
       <span id="hdrDateText">실시간</span>
     </div>
     <div class="row" style="gap:5px;">
@@ -301,26 +301,9 @@
         <button class="dsub-btn" data-dsub="supply">🏦 수급 · 뉴스</button>
       </div>
 
-      <!-- [서브탭 1] 📈 차트 · 타점 · 확률 · 보유대응 -->
+      <!-- [서브탭 1] 📈 차트 최상단 → 타점 진단 → 매매계획 → 확률 → 보유대응 -->
       <div class="dsub-pane active" id="dsub-chart">
-      <!-- 🧭 실시간 매수·매도 타점 신호등 (지금 살 위치 / 관망 / 팔 위치) -->
-      <div class="card" id="dBuySellCard"></div>
-
-      <!-- 보유종목 등록 시 즉시 표시되는 내 보유 현황 카드 + 전용 전략(물타기/불타기 · 전망/주가예상 · 행동지침) -->
-      <div class="card" id="dMyHoldingCard" style="display:none; background:#F5F3FF; border-color:#C4B5FD;"></div>
-
-      <div id="dHoldingAdvisorSection" style="display:none;">
-        <!-- ① 단일 통합 카드: 손실(-)이면 물타기 / 수익(+)이면 불타기로 자동 전환 -->
-        <div class="card" id="dAddStrategyCard"></div>
-
-        <!-- ② 보유종목 전망 & 주가 예상 시나리오 (컨센서스·수급·실적·차트 근거) -->
-        <div class="card" id="dOutlookCard"></div>
-
-        <!-- ③ 현재 상태(- / +) 맞춤 근거 기반 행동 지침 -->
-        <div class="card" id="dActionPlanCard"></div>
-      </div>
-
-      <!-- 인터랙티브 캔들차트 (전체화면 · 미래구름 · VWAP · 백테스트 화살표 · 피보나치) -->
+      <!-- 1) 인터랙티브 캔들차트 (최상단 배치! 매수▲/매도▼ 화살표 · 조정가능 구간 표시) -->
       <div class="card chart-card" id="chartCardBox">
         <div class="tf-bar">
           <div class="tf-group">
@@ -348,14 +331,15 @@
         </div>
 
         <div class="chart-toolbar">
+          <span class="ind-chip active" id="chipSig"><button class="chip-lbl" id="togSig">매수·매도▲▼</button><button class="chip-q" data-guide="chart_levels">?</button></span>
           <span class="ind-chip active" id="chipMa"><button class="chip-lbl" id="togMa">이평선</button><button class="chip-q" data-guide="chart_ma">?</button></span>
+          <span class="ind-chip active" id="chipLvl"><button class="chip-lbl" id="togLvl">타점선</button><button class="chip-q" data-guide="chart_levels">?</button></span>
           <span class="ind-chip active" id="chipBb"><button class="chip-lbl" id="togBb">볼린저</button><button class="chip-q" data-guide="chart_bb">?</button></span>
           <span class="ind-chip active" id="chipCloud"><button class="chip-lbl" id="togCloud">일목구름</button><button class="chip-q" data-guide="cloud">?</button></span>
-          <span class="ind-chip active" id="chipLvl"><button class="chip-lbl" id="togLvl">타점선</button><button class="chip-q" data-guide="chart_levels">?</button></span>
-          <span class="ind-chip" id="chipFibo"><button class="chip-lbl" id="togFibo">피보나치</button><button class="chip-q" data-guide="chart_fibo">?</button></span>
           <span class="ind-chip" id="chipVolProf"><button class="chip-lbl" id="togVolProf">매물대</button><button class="chip-q" data-guide="chart_volprof">?</button></span>
           <span class="ind-chip" id="chipSr"><button class="chip-lbl" id="togSr">지지·저항</button><button class="chip-q" data-guide="price_action">?</button></span>
           <span class="ind-chip" id="chipWave"><button class="chip-lbl" id="togWave">파동·추세</button><button class="chip-q" data-guide="wave_dow">?</button></span>
+          <span class="ind-chip" id="chipFibo"><button class="chip-lbl" id="togFibo">피보나치</button><button class="chip-q" data-guide="chart_fibo">?</button></span>
           <span class="ind-chip" id="chipBt"><button class="chip-lbl" id="togBt">백테스트</button><button class="chip-q" data-guide="chart_backtest">?</button></span>
           <span class="ind-chip active" id="chipVwap"><button class="chip-lbl" id="togVwap">VWAP</button><button class="chip-q" data-guide="chart_vwap">?</button></span>
           <span class="ind-chip active" id="chipRsi"><button class="chip-lbl" id="togRsi">RSI</button><button class="chip-q" data-guide="chart_rsi">?</button></span>
@@ -366,7 +350,13 @@
         <canvas id="chartCanvas"></canvas>
       </div>
 
-      <!-- 매매 계획 & 포지션 사이징 계산기 -->
+      <!-- 2) 🧭 실시간 매수·매도 타점 신호등 (지금 살 위치 / 관망 / 팔 위치 + 조정가능 구간) -->
+      <div class="card" id="dBuySellCard"></div>
+
+      <!-- 3) 내 보유 현황 요약 카드 (보유종목 등록 시 표시) -->
+      <div class="card" id="dMyHoldingCard" style="display:none; background:#F5F3FF; border-color:#C4B5FD;"></div>
+
+      <!-- 4) 매매 계획 & 3분할 포지션 사이징 계산기 -->
       <div class="card">
         <div class="card-title">🎯 자동 매매 계획 (손익비 1:2 / 1:3) &amp; 포지션 계산기</div>
         <div class="plan-grid">
@@ -392,8 +382,15 @@
         <div class="pos-result" id="dPosCalc">-</div>
       </div>
 
-      <!-- 🎯 차트매매 관점 상승·하락 확률 & 향후 5~20일 전망 -->
+      <!-- 5) 🎯 차트매매 관점 상승·하락 확률 & 향후 5~20일 전망 -->
       <div class="card" id="dProbCard"></div>
+
+      <!-- 6) 보유종목 전용: 물타기/불타기 5대 정밀 심사 · 전망 · 행동지침 -->
+      <div id="dHoldingAdvisorSection" style="display:none;">
+        <div class="card" id="dAddStrategyCard"></div>
+        <div class="card" id="dOutlookCard"></div>
+        <div class="card" id="dActionPlanCard"></div>
+      </div>
       </div><!-- /dsub-chart -->
 
       <!-- [서브탭 2] 🕯️ 캔들·패턴 · 백테스트 · 점수·미너비니 -->
@@ -524,7 +521,7 @@
     <div class="card" style="margin-top:12px;">
       <div class="card-title">
         <span>⚙️ 앱 정보 · 백업 · API 진단</span>
-        <span class="ver-pill">v2.8</span>
+        <span class="ver-pill">v2.9</span>
       </div>
       <div style="font-size:12px; color:#475569; margin-bottom:10px; line-height:1.6;">
         • GitHub 자동 업데이트 연동됨 (재설치 없이 최신 기능 반영)<br>
@@ -561,9 +558,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=34"></script>
-  <script src="engine.js?v=34"></script>
-  <script src="chart.js?v=34"></script>
-  <script src="app.js?v=34"></script>
+  <script src="guides.js?v=35"></script>
+  <script src="engine.js?v=35"></script>
+  <script src="chart.js?v=35"></script>
+  <script src="app.js?v=35"></script>
 </body>
 </html>

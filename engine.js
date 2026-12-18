@@ -1282,6 +1282,86 @@
     };
   }
 
+  /**
+   * 차트 위 직접 표시용 매수(▲) · 매도(▼) 화살표 시그널 & 조정 가능 위치(눌림목 존) 계산
+   */
+  function computeChartSignals(rows, ind, priceAction = null) {
+    const out = { markers: [], pullbackZone: null };
+    const n = rows ? rows.length : 0;
+    if (!rows || n < 25 || !ind) return out;
+
+    const markers = [];
+    let lastBuyIdx = -10, lastSellIdx = -10;
+    const sIdx = Math.max(20, n - 180);
+
+    for (let k = sIdx; k < n; k++) {
+      const r = rows[k], prev = rows[k - 1];
+      const ma5 = ind.ma5[k], ma10 = ind.ma10[k], ma20 = ind.ma20[k], ma60 = ind.ma60[k];
+      const rsi = ind.rsi14[k] ?? 50;
+      const vr = ind.volRatio20[k] ?? 1;
+      const dcr = ind.dcr ? (ind.dcr[k] ?? 0.5) : (r.high > r.low ? (r.close - r.low) / (r.high - r.low) : 0.5);
+      if (!ma5 || !ma20) continue;
+
+      let prevHi20 = 0;
+      for (let j = Math.max(0, k - 20); j < k; j++) if (rows[j].high > prevHi20) prevHi20 = rows[j].high;
+
+      // 매수 화살표 (▲): 돌파 / 포켓피벗 / 정배열 20일선 눌림 반등 양봉
+      const isBo = r.close >= prevHi20 * 0.992 && r.close > r.open && dcr >= 0.55 && vr >= 1.5 && r.close > ma20 && rsi <= 73;
+      const isPb = ma5 > ma20 && (!ma60 || ma20 >= ma60 * 0.98) && Math.abs(r.low - ma20) / ma20 <= 0.025 && r.close > ma20 && r.close > r.open && dcr >= 0.55 && rsi >= 40 && rsi <= 63;
+      if ((isBo || isPb) && k - lastBuyIdx >= 5) {
+        markers.push({ idx: k, type: "BUY", tag: isBo ? "돌파" : "눌림" });
+        lastBuyIdx = k;
+        continue;
+      }
+
+      // 매도/익절 화살표 (▼): 과열 고점 음봉·유성형 / 20일선 이탈 장대음봉
+      const disp20 = ((r.close / ma20) - 1) * 100;
+      const range = Math.max(1e-6, r.high - r.low);
+      const upperWick = r.high - Math.max(r.open, r.close);
+      const isOverheatTop = (rsi >= 74 || disp20 >= 16) && (r.close < r.open || (upperWick / range >= 0.52 && dcr < 0.42));
+      const isBreak20 = prev.close >= ma20 && r.close < ma20 * 0.985 && r.close < r.open && vr >= 1.35 && dcr <= 0.35;
+      if ((isOverheatTop || isBreak20) && k - lastSellIdx >= 5) {
+        markers.push({ idx: k, type: "SELL", tag: isOverheatTop ? "과열" : "이탈" });
+        lastSellIdx = k;
+      }
+    }
+    out.markers = markers;
+
+    // 조정 가능 위치 (건강한 눌림목 지지 밴드: 5일~20일선 / 피보나치 38.2~50% / 핵심지지선 결합)
+    const last = n - 1;
+    const cur = rows[last].close;
+    const ma5 = ind.ma5[last] || cur;
+    const ma10 = ind.ma10[last] || cur;
+    const ma20 = ind.ma20[last] || cur;
+    const cloudTop = (ind.cloudTop && ind.cloudTop[last]) || ma20;
+
+    let hi30 = -Infinity, lo30 = Infinity;
+    for (let k = Math.max(0, n - 30); k < n; k++) {
+      if (rows[k].high > hi30) hi30 = rows[k].high;
+      if (rows[k].low < lo30) lo30 = rows[k].low;
+    }
+    const fib382 = hi30 > lo30 ? hi30 - (hi30 - lo30) * 0.382 : cur * 0.96;
+    const fib500 = hi30 > lo30 ? hi30 - (hi30 - lo30) * 0.500 : cur * 0.93;
+    const sup1 = (priceAction && priceAction.support1) ? priceAction.support1 : ma20;
+
+    // 현재가 아래에 있는 현실적 조정 지지 후보들 중 상단/하단 산출
+    const cands = [ma10, ma20, fib382, fib500, sup1, cloudTop].filter((v) => v > cur * 0.84 && v <= cur * 1.005);
+    let zTop, zBot;
+    if (cands.length >= 2) {
+      cands.sort((a, b) => b - a);
+      zTop = roundKrxPrice(cands[0]);
+      zBot = roundKrxPrice(cands[Math.min(cands.length - 1, 2)]);
+    } else {
+      zTop = roundKrxPrice(Math.min(cur * 0.98, Math.max(ma20, cur * 0.95)));
+      zBot = roundKrxPrice(zTop * 0.965);
+    }
+    if (zBot >= zTop) zBot = roundKrxPrice(zTop * 0.97);
+    const topPct = cur > 0 ? Math.round(((zTop / cur) - 1) * 1000) / 10 : 0;
+    const botPct = cur > 0 ? Math.round(((zBot / cur) - 1) * 1000) / 10 : 0;
+    out.pullbackZone = { top: zTop, bottom: zBot, topPct, botPct };
+    return out;
+  }
+
   function analyzeStock(meta, rows, rsRating = 50, supply = null, fundamental = null, extraCtx = null) {
     const ind = computeIndicators(rows);
     const n = rows.length;
@@ -1792,6 +1872,7 @@
     const trailingStop = roundKrxPrice(Math.max(ma10 * 0.99, close - 2 * atr));
 
     const priceAction = analyzePriceAction(rows, ind);
+    const chartSignals = computeChartSignals(rows, ind, priceAction);
 
     return {
       meta: m, rows, ind,
@@ -1809,7 +1890,7 @@
       isDanteBowl, isApLeader, isCubeBase, cubeMidPrice, isKimValue,
       isObvBreakout, isRsiBullDiv, dcr, disp20,
       weeklyBull, weekly, leadingSector, instMcapPct,
-      mineRisks, isMineFree, priceAction,
+      mineRisks, isMineFree, priceAction, chartSignals,
       stage, stageLabel, rsRating, dist52wHigh: distHigh, dist52wLow: distLow,
       adr20, isEp, epDetail, maAlignedShort, aboveCloud, isBbSqueeze, bbBreakout,
       rsi14, macdBull, volRatio20: volR, tradingValueEok: Math.round(tvalEok * 10) / 10,
@@ -3138,6 +3219,7 @@
     fetchConsensusAndResearch,
     buildHoldingAdvisor,
     analyzePriceAction,
+    computeChartSignals,
     computeChartProbability,
     computeBuySellZone,
     buildMarketFilterMap,

@@ -18,6 +18,7 @@
       this.ind = null;
       this.tradePlan = null;
       this.priceAction = null;
+      this.chartSignals = null;
       this.meta = null;
       this.timeframe = "day";
       this.backtestTrades = [];
@@ -38,6 +39,7 @@
       this.showVolProfile = false;
       this.showSr = false;
       this.showWave = false;
+      this.showSignals = true;
       this.showBacktest = false;
       this.showVwap = true;
 
@@ -58,11 +60,12 @@
       this._bindEvents();
     }
 
-    setData({ rows, ind, tradePlan, priceAction, meta, timeframe, backtestTrades, myBuyPrice, myStopLoss, myTarget1 }) {
+    setData({ rows, ind, tradePlan, priceAction, chartSignals, meta, timeframe, backtestTrades, myBuyPrice, myStopLoss, myTarget1 }) {
       this.rows = rows || [];
       this.ind = ind || null;
       this.tradePlan = tradePlan || null;
       if (priceAction !== undefined) this.priceAction = priceAction || null;
+      if (chartSignals !== undefined) this.chartSignals = chartSignals || null;
       this.meta = meta || null;
       this.timeframe = timeframe || "day";
       if (backtestTrades !== undefined) this.backtestTrades = backtestTrades || [];
@@ -667,6 +670,55 @@
         if (tl) {
           drawExtLine(tl.upLine, "rgba(5, 150, 105, 0.78)");
           drawExtLine(tl.downLine, "rgba(225, 29, 72, 0.72)");
+        }
+      }
+
+      // 6-A3) [매수·매도] 칩 ON 시: 조정 가능 위치(눌림목 밴드) + 차트 매수(▲) / 매도(▼) 화살표!
+      if (this.showSignals && this.timeframe === "day" && this.chartSignals) {
+        const pz = this.chartSignals.pullbackZone;
+        if (pz && pz.top > pz.bottom && pz.top >= yMin && pz.bottom <= yMax) {
+          const yTop = Math.max(padT, yPrice(pz.top));
+          const yBot = Math.min(padT + priceH, yPrice(pz.bottom));
+          const bandX = padL + plotW * 0.45;
+          const bandW = plotW * 0.55;
+          ctx.fillStyle = "rgba(16, 185, 129, 0.14)";
+          ctx.fillRect(bandX, yTop, bandW, Math.max(4, yBot - yTop));
+          ctx.strokeStyle = "rgba(5, 150, 105, 0.55)";
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 2]);
+          ctx.beginPath();
+          ctx.moveTo(bandX, yTop); ctx.lineTo(padL + plotW, yTop);
+          ctx.moveTo(bandX, yBot); ctx.lineTo(padL + plotW, yBot);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = "rgba(236, 253, 245, 0.94)";
+          ctx.fillRect(bandX + 3, yTop + 1, 138, 12);
+          ctx.fillStyle = "#047857";
+          ctx.font = "bold 9px sans-serif";
+          ctx.textAlign = "left";
+          ctx.fillText(`조정가능 ${pz.bottom.toLocaleString()}~${pz.top.toLocaleString()}`, bandX + 5, yTop + 10);
+        }
+
+        const sigs = this.chartSignals.markers || [];
+        ctx.textAlign = "center";
+        for (const s of sigs) {
+          if (s.idx < start || s.idx > end) continue;
+          const sx = xOf(s.idx);
+          if (s.type === "BUY") {
+            const sy = Math.min(padT + priceH - 2, yPrice(rows[s.idx].low) + 12);
+            ctx.fillStyle = "#D92B2B";
+            ctx.font = "bold 11px sans-serif";
+            ctx.fillText("▲", sx, sy);
+            ctx.font = "bold 8px sans-serif";
+            ctx.fillText(s.tag || "매수", sx, Math.min(padT + priceH - 1, sy + 8));
+          } else {
+            const sy = Math.max(padT + 10, yPrice(rows[s.idx].high) - 4);
+            ctx.fillStyle = "#1E64DC";
+            ctx.font = "bold 11px sans-serif";
+            ctx.fillText("▼", sx, sy);
+            ctx.font = "bold 8px sans-serif";
+            ctx.fillText(s.tag || "매도", sx, Math.max(padT + 8, sy - 9));
+          }
         }
       }
 

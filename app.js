@@ -2194,6 +2194,10 @@
       SELL:      { bg: "#EEF2FF", bd: "#C7D2FE", clr: "#1E3A8A" }
     };
     const st = toneStyles[bz.tone] || toneStyles.YELLOW;
+    const pz = a.chartSignals && a.chartSignals.pullbackZone;
+    const pzHtml = pz
+      ? `<div style="margin-bottom:4px;"><b style="color:#047857;">🛡️ 조정 가능 구간:</b> <b>${pz.bottom.toLocaleString()}원 ~ ${pz.top.toLocaleString()}원</b> (${pz.botPct}% ~ ${pz.topPct}%) · 차트 초록 음영 표시</div>`
+      : "";
     card.innerHTML = `
       <div class="card-title" style="margin-bottom:8px;">
         <span>🧭 지금 살 위치 vs 팔 위치 타점 진단</span>
@@ -2214,6 +2218,7 @@
         <span style="color:#D92B2B;">매수적기</span>
       </div>
       <div style="font-size:11.5px; line-height:1.6; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:8px 10px; color:#1E293B;">
+        ${pzHtml}
         <div style="margin-bottom:4px;"><b style="color:#D92B2B;">🟢 미보유자:</b> ${bz.forNewBuyer}</div>
         <div><b style="color:#1E64DC;">🔵 보유자:</b> ${bz.forHolder}</div>
         ${bz.reasons.length ? `<div style="margin-top:5px; padding-top:5px; border-top:1px dashed #CBD5E1; font-size:11px; color:#475569;">📌 근거: ${bz.reasons.join(" · ")}</div>` : ""}
@@ -2574,17 +2579,17 @@
     const myStop = held ? held.stopLoss : null;
     const myT1 = held ? held.target1 : null;
     if (tf === "day") {
-      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, priceAction: a.priceAction, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
+      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, priceAction: a.priceAction, chartSignals: a.chartSignals, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
       return;
     }
     document.getElementById("chartHud").textContent = `${tf} 차트 데이터를 불러오는 중...`;
     const res = await window.SwingEngine.fetchTimeframeChart(a.meta.code, tf);
     if (!res || !res.rows.length) {
       document.getElementById("chartHud").textContent = `${tf} 데이터가 없어 일봉으로 표시합니다.`;
-      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, priceAction: a.priceAction, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
+      chart.setData({ rows: a.rows, ind: a.ind, tradePlan: a.tradePlan, priceAction: a.priceAction, chartSignals: a.chartSignals, meta: a.meta, timeframe: "day", backtestTrades: a._btTrades || [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
       return;
     }
-    chart.setData({ rows: res.rows, ind: res.ind, tradePlan: a.tradePlan, priceAction: a.priceAction, meta: a.meta, timeframe: tf, backtestTrades: [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
+    chart.setData({ rows: res.rows, ind: res.ind, tradePlan: a.tradePlan, priceAction: a.priceAction, chartSignals: null, meta: a.meta, timeframe: tf, backtestTrades: [], myBuyPrice: myBuy, myStopLoss: myStop, myTarget1: myT1 });
   }
 
   async function loadOrderBook(code) {
@@ -2757,6 +2762,7 @@
       chart.draw();
     });
   };
+  bindChip("togSig", "chipSig", "showSignals");
   bindChip("togMa", "chipMa", "showMa");
   bindChip("togBb", "chipBb", "showBb");
   bindChip("togCloud", "chipCloud", "showCloud");
