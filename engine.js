@@ -3606,6 +3606,201 @@
   }
 
   /**
+   * 🔮 기간별 향후 전망 예측 (초단기 1~5일 · 중기 2~4주 · 장기 1~3개월) + 차트 미래 경로 데이터
+   */
+  function computeHorizonOutlook(analysis, bt, marketRegime = null) {
+    const rows = analysis.rows || [];
+    const ind = analysis.ind || {};
+    const n = rows.length;
+    const i = Math.max(0, n - 1);
+    const cur = analysis.meta.closePrice || (n ? rows[i].close : 0);
+    if (!cur || !n) return null;
+
+    const ma5 = (ind.ma5 && ind.ma5[i]) || cur;
+    const ma20 = (ind.ma20 && ind.ma20[i]) || cur;
+    const ma60 = (ind.ma60 && ind.ma60[i]) || ma20;
+    const ma150 = (ind.ma150 && ind.ma150[i]) || ma60;
+    const ma224 = (ind.ma224 && ind.ma224[i]) || ma150;
+    const atr = (ind.atr14 && ind.atr14[i]) || cur * 0.03;
+    const curRsi = analysis.rsi14 ?? 50;
+    const dcr = analysis.dcr ?? 0.5;
+    const disp5 = ma5 > 0 ? ((cur / ma5) - 1) * 100 : 0;
+    const disp20 = analysis.disp20 ?? 0;
+
+    // 과거 유사 차트 구간 N일 후 실제 상승 비율 계산 헬퍼
+    const calcFwdHist = (fwdDays) => {
+      if (n < fwdDays + 35) return { win: null, avg: null, total: 0 };
+      let total = 0, up = 0, sum = 0;
+      const curAbove20 = cur >= ma20;
+      const sIdx = Math.max(20, n - 240);
+      for (let k = sIdx; k < n - fwdDays; k++) {
+        const m20k = ind.ma20 && ind.ma20[k];
+        const rsik = ind.rsi14 && ind.rsi14[k];
+        if (!m20k || rsik == null) continue;
+        if ((rows[k].close >= m20k) === curAbove20 && Math.abs(rsik - curRsi) <= 10) {
+          total++;
+          const ret = ((rows[k + fwdDays].close / rows[k].close) - 1) * 100;
+          if (ret > 0) up++;
+          sum += ret;
+        }
+      }
+      return total >= 5
+        ? { win: Math.round((up / total) * 100), avg: Math.round((sum / total) * 10) / 10, total }
+        : { win: null, avg: null, total };
+    };
+
+    const h5 = calcFwdHist(5);
+    const h20 = calcFwdHist(20);
+    const h40 = calcFwdHist(40);
+
+    // 최근 연속 양봉/음봉 일수 계산
+    let upStreak = 0, downStreak = 0;
+    for (let k = i; k >= Math.max(1, i - 6); k--) {
+      if (rows[k].close > rows[k - 1].close) {
+        if (downStreak > 0) break;
+        upStreak++;
+      } else if (rows[k].close < rows[k - 1].close) {
+        if (upStreak > 0) break;
+        downStreak++;
+      } else break;
+    }
+
+    // =================================================================
+    // 1) ⚡ 초단기 전망 (1~5거래일)
+    // =================================================================
+    let sScore = 50;
+    const sReasons = [];
+    if (disp5 >= 7.5) { sScore -= 11; sReasons.push(`5일선 이격 +${disp5.toFixed(1)}% 단기 과열(숨고르기 압력)`); }
+    else if (disp5 >= 0.5 && disp5 <= 4.5 && cur >= ma20) { sScore += 7; sReasons.push("5일선 위 건전한 단기 탄력 유지"); }
+    else if (disp5 <= -5.5 && cur >= ma60) { sScore += 6; sReasons.push("단기 과매도 — 기술적 반등 시도 구간"); }
+
+    if (upStreak >= 4) { sScore -= 7; sReasons.push(`${upStreak}거래일 연속 상승 피로도(차익 매물 주의)`); }
+    else if (downStreak >= 4 && cur >= ma60 * 0.97) { sScore += 5; sReasons.push(`${downStreak}일 연속 하락 후 단기 되돌림 가능`); }
+
+    if (dcr >= 0.72 && rows[i].close > rows[i].open) { sScore += 8; sReasons.push(`강한 종가 마감(종가강도 ${Math.round(dcr * 100)}%) — 익일 탄력 우위`); }
+    else if (dcr < 0.35) { sScore -= 9; sReasons.push(`당일 윗꼬리 매물 출회(종가강도 ${Math.round(dcr * 100)}%)`); }
+
+    if (curRsi >= 76) { sScore -= 9; sReasons.push(`RSI ${curRsi} 단기 과매수 경고`); }
+    else if (curRsi <= 32) { sScore += 7; sReasons.push(`RSI ${curRsi} 단기 과매도 반등권`); }
+
+    if (analysis.isRealDoubleBuy) { sScore += 8; sReasons.push("외인·기관 찐쌍끌이 수급 유입"); }
+    else if (analysis.instMcapPct !== null && analysis.instMcapPct <= -0.3) { sScore -= 6; sReasons.push("단기 외인·기관 순매도 압력"); }
+
+    if (h5.win !== null) {
+      if (h5.win >= 60) { sScore += 6; sReasons.push(`유사 구간 5일 후 상승 ${h5.win}% (평균 ${h5.avg >= 0 ? "+" : ""}${h5.avg}%)`); }
+      else if (h5.win <= 40) { sScore -= 6; sReasons.push(`유사 구간 5일 후 상승 ${h5.win}% 열세`); }
+    }
+    if (marketRegime && marketRegime.signal === "RED") sScore -= 5;
+
+    const sUp = Math.max(20, Math.min(82, Math.round(sScore)));
+    const sBull = roundKrxPrice(cur + Math.max(atr * 1.8, cur * 0.04));
+    const sBear = roundKrxPrice(Math.max(cur * 0.88, Math.min(ma5 * 0.97, cur - atr * 1.4)));
+    const sBaseLow = roundKrxPrice(Math.min(cur * 0.985, ma5));
+    const sBaseHigh = roundKrxPrice(Math.max(cur * 1.025, cur + atr * 0.9));
+    const sTone = sUp >= 58 ? "GREEN" : sUp <= 44 ? "RED" : "YELLOW";
+    const sLabel = sUp >= 62 ? "단기 상승 탄력 우위" : sUp >= 55 ? "완만한 단기 강세" : sUp <= 42 ? "단기 조정·눌림 주의" : "단기 박스권 눈치보기";
+
+    // =================================================================
+    // 2) 📈 중기 전망 (2~4주 · 10~20거래일)
+    // =================================================================
+    const baseProb = computeChartProbability(analysis, bt, marketRegime);
+    let mScore = baseProb.upProb;
+    const mReasons = [...baseProb.bullFactors.slice(0, 2), ...baseProb.bearFactors.slice(0, 2)];
+    if (h20.win !== null) {
+      if (h20.win >= 62) { mScore += 4; mReasons.push(`유사 구간 20일 후 상승 ${h20.win}% (평균 ${h20.avg >= 0 ? "+" : ""}${h20.avg}%)`); }
+      else if (h20.win <= 40) { mScore -= 4; mReasons.push(`유사 구간 20일 후 상승 ${h20.win}% 부진`); }
+    }
+    const mUp = Math.max(18, Math.min(84, Math.round(mScore)));
+    const mSc = baseProb.scenarios;
+    const mTone = mUp >= 58 ? "GREEN" : mUp <= 44 ? "RED" : "YELLOW";
+    const mLabel = mUp >= 64 ? "중기 상승 추세 우위" : mUp >= 55 ? "완만한 중기 우상향" : mUp <= 42 ? "중기 하방 압력 주의" : "중기 횡보·방향 탐색";
+
+    // =================================================================
+    // 3) 🏛️ 장기 전망 (1~3개월 · 40~60거래일)
+    // =================================================================
+    let lScore = 50;
+    const lReasons = [];
+    if (analysis.stage === 2) { lScore += 12; lReasons.push("와인스타인 2단계 장기 상승 사이클"); }
+    else if (analysis.stage === 4) { lScore -= 14; lReasons.push("와인스타인 4단계 장기 하락 추세 주의"); }
+    else if (analysis.stage === 1) { lScore += 4; lReasons.push("1단계 바닥 다지기 구간 (전환 대기)"); }
+
+    if (analysis.weeklyBull) { lScore += 8; lReasons.push("주봉 상승 정배열 유지"); }
+    else { lScore -= 5; lReasons.push("주봉 중립/조정 구간"); }
+
+    if (cur > ma224) { lScore += 6; lReasons.push(`장기 생명선(224일선 ${Math.round(ma224).toLocaleString()}원) 상회`); }
+    else { lScore -= 5; lReasons.push("224일선 하회 — 장기 매물 저항 존재"); }
+
+    if (analysis.rsRating >= 80) { lScore += 6; lReasons.push(`시장 주도력 최상위 (RS ${analysis.rsRating})`); }
+    else if (analysis.rsRating < 35) { lScore -= 6; lReasons.push(`장기 소외주 (RS ${analysis.rsRating})`); }
+
+    const fnd = analysis.fundamental;
+    if (fnd) {
+      if (fnd.isProfitable && fnd.opIncomeYoy !== null && fnd.opIncomeYoy >= 20) {
+        lScore += 8; lReasons.push(`분기 영업이익 +${fnd.opIncomeYoy}% 고성장`);
+      } else if (fnd.isProfitable === false) {
+        lScore -= 10; lReasons.push("영업적자 지속 — 장기 보유 리스크 주의");
+      }
+    }
+    if (analysis.isMineFree === false) { lScore -= 6; lReasons.push("재무 지뢰 항목 감지"); }
+
+    if (h40.win !== null) {
+      if (h40.win >= 60) { lScore += 5; lReasons.push(`유사 구간 40일 후 상승 ${h40.win}% (평균 ${h40.avg >= 0 ? "+" : ""}${h40.avg}%)`); }
+      else if (h40.win <= 40) { lScore -= 5; lReasons.push(`유사 구간 40일 후 상승 ${h40.win}% 열세`); }
+    }
+
+    const lUp = Math.max(18, Math.min(84, Math.round(lScore)));
+    const lBull = roundKrxPrice(Math.max(mSc.bullTarget * 1.08, cur + atr * 5.0, cur * 1.18));
+    const lBear = roundKrxPrice(Math.max(cur * 0.72, Math.min(ma150, ma224, cur - atr * 3.5)));
+    const lBaseLow = roundKrxPrice(Math.min(cur * 0.94, ma60));
+    const lBaseHigh = roundKrxPrice(Math.max(cur * 1.08, mSc.bullTarget));
+    const lTone = lUp >= 58 ? "GREEN" : lUp <= 44 ? "RED" : "YELLOW";
+    const lLabel = lUp >= 64 ? "장기 추세 확장 유망" : lUp >= 55 ? "완만한 장기 우상향" : lUp <= 42 ? "장기 약세·보수적 접근" : "장기 박스권·실적 확인 필요";
+
+    const pct = (t) => cur > 0 ? Math.round(((t / cur) - 1) * 1000) / 10 : 0;
+
+    return {
+      short: {
+        title: "⚡ 초단기 (1~5일)",
+        upProb: sUp, downProb: 100 - sUp, label: sLabel, tone: sTone,
+        bullTarget: sBull, bullPct: pct(sBull),
+        baseLow: sBaseLow, baseHigh: sBaseHigh,
+        bearTarget: sBear, bearPct: pct(sBear),
+        hist: h5,
+        pivotText: `5일선(${Math.round(ma5).toLocaleString()}원) 종가 유지 시 단기 상승 유효 · 이탈 시 눌림 전환`,
+        reasons: sReasons.slice(0, 3)
+      },
+      mid: {
+        title: "📈 중기 (2~4주)",
+        upProb: mUp, downProb: 100 - mUp, label: mLabel, tone: mTone,
+        bullTarget: mSc.bullTarget, bullPct: mSc.bullPct,
+        baseLow: mSc.baseLow, baseHigh: mSc.baseHigh,
+        bearTarget: mSc.bearTarget, bearPct: mSc.bearPct,
+        hist: h20,
+        pivotText: `20일선(${Math.round(ma20).toLocaleString()}원) 지지 시 중기 강세 유지 · 이탈 시 60일선(${Math.round(ma60).toLocaleString()}원)까지 조정 유의`,
+        reasons: mReasons.slice(0, 3)
+      },
+      long: {
+        title: "🏛️ 장기 (1~3개월)",
+        upProb: lUp, downProb: 100 - lUp, label: lLabel, tone: lTone,
+        bullTarget: lBull, bullPct: pct(lBull),
+        baseLow: lBaseLow, baseHigh: lBaseHigh,
+        bearTarget: lBear, bearPct: pct(lBear),
+        hist: h40,
+        pivotText: `60일선(${Math.round(ma60).toLocaleString()}원)·224일선(${Math.round(ma224).toLocaleString()}원) 위 안착 시 장기 추세 유효`,
+        reasons: lReasons.slice(0, 3)
+      },
+      futurePath: {
+        bull: mSc.bullTarget,
+        base: roundKrxPrice((mSc.baseLow + mSc.baseHigh) / 2),
+        bear: mSc.bearTarget,
+        bullPct: mSc.bullPct,
+        basePct: pct(roundKrxPrice((mSc.baseLow + mSc.baseHigh) / 2)),
+        bearPct: mSc.bearPct
+      }
+    };
+  }
+
+  /**
    * 🧭 실시간 매수·매도 타점 위치 판별 (살 위치 / 대기 / 팔 위치)
    * - 점수(-100 ~ +100) + 5단계 신호등 + 미보유자/보유자 맞춤 행동 지침
    */
@@ -3745,6 +3940,7 @@
     analyzePriceAction,
     computeChartSignals,
     computeChartProbability,
+    computeHorizonOutlook,
     computeBuySellZone,
     buildMarketFilterMap,
     runSwingBacktest,

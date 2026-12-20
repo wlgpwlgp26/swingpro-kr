@@ -2398,56 +2398,89 @@
     const card = document.getElementById("dProbCard");
     if (!card || !a || !a.rows || !a.ind) return;
     const p = window.SwingEngine.computeChartProbability(a, bt, state.marketRegime);
-    const sc = p.scenarios;
-    const evCls = p.expectedValuePct >= 0 ? "up" : "down";
-    const histTxt = p.histWin10 !== null
-      ? `유사 차트 ${p.simTotal}회 중 10일 후 상승 <b>${p.histWin10}%</b> (평균 ${p.histAvg10 >= 0 ? "+" : ""}${p.histAvg10}%)`
-      : "유사 차트 표본 부족";
+    const hz = window.SwingEngine.computeHorizonOutlook(a, bt, state.marketRegime);
+    if (hz && hz.futurePath) {
+      chart.forecastPath = hz.futurePath;
+      if (state.currentTab === "detail") chart.draw();
+    }
 
-    card.innerHTML = `
-      <div class="card-title">
-        <span>🎲 차트매매 상승 · 하락 확률 &amp; 향후 전망</span>
-        <div class="row" style="gap:4px;">
-          <span class="idx-badge ${p.stanceTone}" style="margin:0;">${p.stance}</span>
-          <button class="help-btn" id="btnHelpProb">?</button>
+    let activeHz = "short";
+    const renderHorizonBody = () => {
+      const evCls = p.expectedValuePct >= 0 ? "up" : "down";
+      const curHz = hz ? hz[activeHz] : null;
+      const upProb = curHz ? curHz.upProb : p.upProb;
+      const downProb = curHz ? curHz.downProb : p.downProb;
+      const tone = curHz ? curHz.tone : p.stanceTone;
+      const stance = curHz ? curHz.label : p.stance;
+      const sc = curHz || p.scenarios;
+      const hist = curHz ? curHz.hist : { win: p.histWin10, avg: p.histAvg10, total: p.simTotal };
+      const fwdLbl = activeHz === "short" ? "5일 후" : activeHz === "long" ? "40일 후" : "20일 후";
+      const histTxt = hist && hist.win !== null
+        ? `유사 차트 ${hist.total}회 중 ${fwdLbl} 상승 <b>${hist.win}%</b> (평균 ${hist.avg >= 0 ? "+" : ""}${hist.avg}%)`
+        : "유사 차트 표본 부족";
+      const reasonsHtml = curHz && curHz.reasons.length
+        ? `<div style="font-size:11.5px; line-height:1.6; color:#334155; margin-bottom:6px;">${curHz.reasons.map((x) => `• ${x}`).join("<br>")}</div>`
+        : "";
+      const pivotHtml = curHz && curHz.pivotText
+        ? `<div style="font-size:11px; font-weight:700; color:#0E2A47; background:#F1F5F9; border-left:3px solid #F26D21; border-radius:6px; padding:6px 8px;">🎯 전환 기준: ${curHz.pivotText}</div>`
+        : "";
+
+      card.innerHTML = `
+        <div class="card-title" style="margin-bottom:7px;">
+          <span>🔮 향후 전망 예측 · 상승/하락 확률</span>
+          <div class="row" style="gap:4px;">
+            <span class="idx-badge ${tone}" style="margin:0;">${stance}</span>
+            <button class="help-btn" id="btnHelpProb">?</button>
+          </div>
         </div>
-      </div>
-      <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:800; margin-bottom:5px;">
-        <span class="up">📈 상승 확률 ${p.upProb}%</span>
-        <span class="down">📉 하락 확률 ${p.downProb}%</span>
-      </div>
-      <div style="display:flex; height:12px; border-radius:7px; overflow:hidden; background:#EEF2F7; margin-bottom:8px;">
-        <div style="width:${p.upProb}%; background:linear-gradient(90deg,#FB7185,#E11D48);"></div>
-        <div style="width:${p.downProb}%; background:linear-gradient(90deg,#60A5FA,#2563EB);"></div>
-      </div>
-      <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px; font-size:11.5px; color:#334155; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:6px 9px; margin-bottom:9px;">
-        <span>📐 매매 기대값(EV): <b class="${evCls}">${p.expectedValuePct >= 0 ? "+" : ""}${p.expectedValuePct}%</b></span>
-        <span>📊 ${histTxt}</span>
-      </div>
-      <div class="scen-grid" style="margin-bottom:8px;">
-        <div class="scen-box" style="border-color:#FECACA; background:#FFF1F2;">
-          <div class="lbl" style="color:#E11D48;">📈 상승 전망</div>
-          <div class="val" style="color:#E11D48;">${sc.bullTarget.toLocaleString()}</div>
-          <div class="sub">+${sc.bullPct}% (돌파·ATR)</div>
+        <div class="row" style="gap:5px; margin-bottom:8px;">
+          <button class="news-tab ${activeHz === "short" ? "active" : ""}" data-hz="short" style="flex:1; padding:5px 4px; font-size:11px;">⚡ 초단기(1~5일)</button>
+          <button class="news-tab ${activeHz === "mid" ? "active" : ""}" data-hz="mid" style="flex:1; padding:5px 4px; font-size:11px;">📈 중기(2~4주)</button>
+          <button class="news-tab ${activeHz === "long" ? "active" : ""}" data-hz="long" style="flex:1; padding:5px 4px; font-size:11px;">🏛️ 장기(1~3개월)</button>
         </div>
-        <div class="scen-box" style="border-color:#FDE68A; background:#FFFBEB;">
-          <div class="lbl" style="color:#B45309;">↔️ 횡보 지지~저항</div>
-          <div class="val" style="color:#92400E; font-size:11.5px;">${sc.baseLow.toLocaleString()}<br>~${sc.baseHigh.toLocaleString()}</div>
-          <div class="sub">20일선·구름대</div>
+        <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:800; margin-bottom:5px;">
+          <span class="up">📈 상승 확률 ${upProb}%</span>
+          <span class="down">📉 하락 확률 ${downProb}%</span>
         </div>
-        <div class="scen-box" style="border-color:#BFDBFE; background:#EFF6FF;">
-          <div class="lbl" style="color:#1D4ED8;">📉 하락 방어선</div>
-          <div class="val" style="color:#1D4ED8;">${sc.bearTarget.toLocaleString()}</div>
-          <div class="sub">${sc.bearPct}% (손절·60일선)</div>
+        <div style="display:flex; height:12px; border-radius:7px; overflow:hidden; background:#EEF2F7; margin-bottom:8px;">
+          <div style="width:${upProb}%; background:linear-gradient(90deg,#FB7185,#E11D48);"></div>
+          <div style="width:${downProb}%; background:linear-gradient(90deg,#60A5FA,#2563EB);"></div>
         </div>
-      </div>
-      <div style="font-size:11.5px; line-height:1.6;">
-        ${p.bullFactors.length ? `<div style="color:#047857; font-weight:600; margin-bottom:4px;">${p.bullFactors.map((x) => `▲ ${x}`).join("<br>")}</div>` : ""}
-        ${p.bearFactors.length ? `<div style="color:#1D4ED8; font-weight:600;">${p.bearFactors.map((x) => `▼ ${x}`).join("<br>")}</div>` : ""}
-      </div>
-    `;
-    const hb = document.getElementById("btnHelpProb");
-    if (hb) hb.addEventListener("click", () => openGuideModal("chart_prob"));
+        <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px; font-size:11.5px; color:#334155; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:6px 9px; margin-bottom:9px;">
+          <span>📐 기대값(EV): <b class="${evCls}">${p.expectedValuePct >= 0 ? "+" : ""}${p.expectedValuePct}%</b></span>
+          <span>📊 ${histTxt}</span>
+        </div>
+        <div class="scen-grid" style="margin-bottom:8px;">
+          <div class="scen-box" style="border-color:#FECACA; background:#FFF1F2;">
+            <div class="lbl" style="color:#E11D48;">📈 강세 목표</div>
+            <div class="val" style="color:#E11D48;">${sc.bullTarget.toLocaleString()}</div>
+            <div class="sub">${sc.bullPct >= 0 ? "+" : ""}${sc.bullPct}%</div>
+          </div>
+          <div class="scen-box" style="border-color:#FDE68A; background:#FFFBEB;">
+            <div class="lbl" style="color:#B45309;">↔️ 기본 레인지</div>
+            <div class="val" style="color:#92400E; font-size:11.5px;">${sc.baseLow.toLocaleString()}<br>~${sc.baseHigh.toLocaleString()}</div>
+            <div class="sub">예상 등락 구간</div>
+          </div>
+          <div class="scen-box" style="border-color:#BFDBFE; background:#EFF6FF;">
+            <div class="lbl" style="color:#1D4ED8;">📉 약세 방어선</div>
+            <div class="val" style="color:#1D4ED8;">${sc.bearTarget.toLocaleString()}</div>
+            <div class="sub">${sc.bearPct}%</div>
+          </div>
+        </div>
+        ${reasonsHtml}
+        ${pivotHtml}
+      `;
+      const hb = document.getElementById("btnHelpProb");
+      if (hb) hb.addEventListener("click", () => openGuideModal("horizon_outlook"));
+      card.querySelectorAll("[data-hz]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeHz = btn.dataset.hz;
+          renderHorizonBody();
+        });
+      });
+    };
+
+    renderHorizonBody();
     renderBuySellZoneCard(a, p);
   }
 
@@ -3032,6 +3065,7 @@
     });
   };
   bindChip("togSig", "chipSig", "showSignals");
+  bindChip("togForecast", "chipForecast", "showForecast");
   bindChip("togMa", "chipMa", "showMa");
   bindChip("togBb", "chipBb", "showBb");
   bindChip("togCloud", "chipCloud", "showCloud");

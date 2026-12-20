@@ -19,6 +19,7 @@
       this.tradePlan = null;
       this.priceAction = null;
       this.chartSignals = null;
+      this.forecastPath = null;
       this.meta = null;
       this.timeframe = "day";
       this.backtestTrades = [];
@@ -40,6 +41,7 @@
       this.showSr = false;
       this.showWave = false;
       this.showSignals = true;
+      this.showForecast = true;
       this.showBacktest = false;
       this.showVwap = true;
 
@@ -60,12 +62,13 @@
       this._bindEvents();
     }
 
-    setData({ rows, ind, tradePlan, priceAction, chartSignals, meta, timeframe, backtestTrades, myBuyPrice, myStopLoss, myTarget1 }) {
+    setData({ rows, ind, tradePlan, priceAction, chartSignals, forecastPath, meta, timeframe, backtestTrades, myBuyPrice, myStopLoss, myTarget1 }) {
       this.rows = rows || [];
       this.ind = ind || null;
       this.tradePlan = tradePlan || null;
       if (priceAction !== undefined) this.priceAction = priceAction || null;
       if (chartSignals !== undefined) this.chartSignals = chartSignals || null;
+      if (forecastPath !== undefined) this.forecastPath = forecastPath || null;
       this.meta = meta || null;
       this.timeframe = timeframe || "day";
       if (backtestTrades !== undefined) this.backtestTrades = backtestTrades || [];
@@ -319,9 +322,11 @@
       const start = Math.max(0, end - count + 1);
       const actualCount = end - start + 1;
 
-      // 일목 미래 구름대 표시 여백 (최신 끝이고 일목 구름 ON일 때 우측 12봉 미래 구름 표시)
-      const futureBars = (this.rightOffset === 0 && this.showCloud && ind.futureSpanA && ind.futureSpanA.length)
-        ? Math.min(14, Math.max(6, Math.round(actualCount * 0.14))) : 0;
+      // 일목 미래 구름대 또는 미래 예상 경로 표시 여백 (우측 빈 공간에만 그려 캔들 가림 0%)
+      const hasFutureCloud = this.showCloud && ind.futureSpanA && ind.futureSpanA.length;
+      const hasForecast = this.showForecast && this.timeframe === "day" && this.forecastPath;
+      const futureBars = (this.rightOffset === 0 && (hasFutureCloud || hasForecast))
+        ? Math.min(14, Math.max(8, Math.round(actualCount * 0.15))) : 0;
       const totalSlots = actualCount + futureBars;
 
       const padL = 6, padR = 66, padT = 18, padB = 20;
@@ -725,6 +730,48 @@
             ctx.fillText(s.tag || "매도", sx, Math.max(padT + 8, sy - 9));
           }
         }
+      }
+
+      // 6-A4) [미래경로] 칩 ON 시: 우측 빈 여백에만 강세/기본/약세 향후 예상 경로 부채꼴 표시 (캔들 가림 0%)
+      if (hasForecast && futureBars >= 4) {
+        const fp = this.forecastPath;
+        const x0 = xOf(end);
+        const x1 = xOf(end + futureBars - 1);
+        const clampY = (v) => Math.max(padT + 8, Math.min(padT + priceH - 8, yPrice(v)));
+        const y0 = clampY(rows[end].close);
+        const yBull = clampY(fp.bull);
+        const yBase = clampY(fp.base);
+        const yBear = clampY(fp.bear);
+
+        // 강세~약세 은은한 부채꼴 음영
+        ctx.fillStyle = isDark ? "rgba(242, 109, 33, 0.08)" : "rgba(242, 109, 33, 0.07)";
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, yBull);
+        ctx.lineTo(x1, yBear);
+        ctx.closePath();
+        ctx.fill();
+
+        const drawPath = (yEnd, clr, lbl) => {
+          ctx.strokeStyle = clr;
+          ctx.lineWidth = 1.35;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, yEnd);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = clr;
+          ctx.beginPath();
+          ctx.arc(x1, yEnd, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.font = "bold 8.5px sans-serif";
+          ctx.textAlign = "right";
+          ctx.fillText(lbl, x1 - 2, yEnd - 4);
+        };
+        drawPath(yBull, "#E11D48", `강세 ${fp.bullPct >= 0 ? "+" : ""}${fp.bullPct}%`);
+        drawPath(yBase, "#D97706", `기본`);
+        drawPath(yBear, "#2563EB", `약세 ${fp.bearPct >= 0 ? "+" : ""}${fp.bearPct}%`);
       }
 
       // 6-A) 내 보유 평단가 라인 (보유종목 등록 시 모든 봉주기에서 표시!)
