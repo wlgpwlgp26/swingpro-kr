@@ -2724,7 +2724,7 @@
     if (!card || !a || !a.rows || !a.ind) return;
     a._lastBt = bt;
     const p = window.SwingEngine.computeChartProbability(a, bt, state.marketRegime);
-    const hz = window.SwingEngine.computeHorizonOutlook(a, bt, state.marketRegime);
+    const hz = window.SwingEngine.computeHorizonOutlook(a, bt, state.marketRegime, state.kospiRows);
     if (hz && hz.futurePath) {
       chart.forecastPath = hz.futurePath;
       if (state.currentTab === "detail") chart.draw();
@@ -2754,7 +2754,11 @@
       const cv = curHz && curHz.crossVal;
       const sa = curHz && curHz.selfAcc;
       const ns = curHz && curHz.newsSent;
-      const saHtml = sa ? `<div style="font-size:10px; margin-top:4px; color:${sa.accuracyPct >= 65 ? "#15803D" : sa.accuracyPct < 50 ? "#B91C1C" : "#475569"}; font-weight:800;">🧪 이 종목 최근 예측 자가 적중률: <b>${sa.accuracyPct}%</b> (${sa.hits}/${sa.total}회 · ${sa.label})</div>` : "";
+      const aw = curHz && curHz.autoW;
+      const mb = curHz && curHz.mktBeta;
+      const awHtml = aw ? ` · 가중치 <b>${aw.regime}</b>(${Math.round(aw.baseW * 100)}:${Math.round(aw.quantW * 100)})` : "";
+      const mbHtml = mb ? `<div style="font-size:10px; margin-top:2px; color:#334155; font-weight:700;">📡 지수 베타(β): <b>${mb.beta}</b> (상관 ${mb.corr} · ${mb.label})${mb.betaAdj ? ` · 보정 ${mb.betaAdj >= 0 ? "+" : ""}${mb.betaAdj}%p` : ""}</div>` : "";
+      const saHtml = sa ? `<div style="font-size:10px; margin-top:4px; color:${sa.accuracyPct >= 65 ? "#15803D" : sa.accuracyPct < 50 ? "#B91C1C" : "#475569"}; font-weight:800;">🧪 이 종목 최근 예측 자가 적중률: <b>${sa.accuracyPct}%</b> (${sa.hits}/${sa.total}회 · ${sa.label})${awHtml}</div>` : "";
       const nsKws = ns ? [...ns.bullKws.map((k) => `+${k}`), ...ns.bearKws.map((k) => `-${k}`)].join(" · ") : "";
       const nsHtml = (ns && ns.label !== "중립/미조회")
         ? `<div style="font-size:10px; margin-top:2px; color:${ns.tone === "BULL" ? "#15803D" : ns.tone === "BEAR" ? "#B91C1C" : "#475569"}; font-weight:700;">📰 뉴스 감성: <b>${ns.label}</b> (${ns.adj >= 0 ? "+" : ""}${ns.adj}%p)${nsKws ? ` · ${nsKws}` : ""}</div>`
@@ -2764,14 +2768,14 @@
           const bg = ax.state === "BULL" ? "#DCFCE7; color:#15803D;" : ax.state === "BEAR" ? "#FEE2E2; color:#B91C1C;" : "#F1F5F9; color:#475569;";
           const dot = ax.state === "BULL" ? "●" : ax.state === "BEAR" ? "▲" : "○";
           return `<div style="background:${bg} border-radius:6px; padding:3px 4px; text-align:center; font-size:9.8px; font-weight:800; line-height:1.25;">${dot} ${ax.label}<br><span style="font-weight:600; font-size:9px;">${ax.text}</span></div>`;
-        }).join("") + `</div><div style="font-size:10px; margin-top:4px; color:#5B21B6; font-weight:700;">4축 일치도: 강세 ${cv.bullHits}/4 · 약세 ${cv.bearHits}/4 · 신뢰도 <b>${cv.confidence}</b> (보정 ${cv.totalAdj >= 0 ? "+" : ""}${cv.totalAdj}%p)</div>${saHtml}${nsHtml}` : "";
+        }).join("") + `</div><div style="font-size:10px; margin-top:4px; color:#5B21B6; font-weight:700;">4축 일치도: 강세 ${cv.bullHits}/4 · 약세 ${cv.bearHits}/4 · 신뢰도 <b>${cv.confidence}</b> (보정 ${cv.totalAdj >= 0 ? "+" : ""}${cv.totalAdj}%p)</div>${saHtml}${mbHtml}${nsHtml}` : "";
       const quantHtml = q ? `
         <div style="background:#F5F3FF; border:1px solid #DDD6FE; border-radius:8px; padding:6px 9px; font-size:11px; color:#4C1D95; margin-bottom:8px; line-height:1.5;">
-          <b>🔬 퀀트 정밀 교차검증 (${q.horizonDays}거래일)</b><br>
+          <b>🔬 퀀트 정밀 교차검증 v4.3 (${q.horizonDays}거래일)</b><br>
           ${q.pattern
-            ? `• <b>유사 20일 차트 TOP ${q.pattern.count}</b> (유사도 ${q.pattern.avgSimPct}%): 상승 <b>${q.pattern.upProb}%</b> · 범위 ${q.pattern.p20 >= 0 ? "+" : ""}${q.pattern.p20}% ~ ${q.pattern.p80 >= 0 ? "+" : ""}${q.pattern.p80}%<br>`
-            : `• 유사 20일 차트: 일치 표본 부족 (변동성 모델 단독 적용)<br>`}
-          • <b>몬테카를로 1,000회</b> (EWMA 최근변동성 ${q.mc.sigmaPct}%): 상승 <b>${q.mc.upProb}%</b> · P20~P80 ${q.mc.p20 >= 0 ? "+" : ""}${q.mc.p20}% ~ ${q.mc.p80 >= 0 ? "+" : ""}${q.mc.p80}%
+            ? `• <b>3D 유사차트 TOP ${q.pattern.count}</b> (가격·거래량·RSI ${q.pattern.avgSimPct}%): 상승 <b>${q.pattern.upProb}%</b> · ${q.pattern.p20 >= 0 ? "+" : ""}${q.pattern.p20}% ~ ${q.pattern.p80 >= 0 ? "+" : ""}${q.pattern.p80}%<br>`
+            : `• 3D 유사차트: 일치 표본 부족 (부트스트랩 단독)<br>`}
+          • <b>${q.mc.mode || "부트스트랩"} ${(q.mc.sims || 2000).toLocaleString()}회</b> (EWMA ${q.mc.sigmaPct}%): 상승 <b>${q.mc.upProb}%</b> · P20~P80 ${q.mc.p20 >= 0 ? "+" : ""}${q.mc.p20}% ~ ${q.mc.p80 >= 0 ? "+" : ""}${q.mc.p80}%${q.mc.p10 !== undefined ? ` <span style="color:#B91C1C; font-size:10px;">(극단 P10 ${q.mc.p10}%)</span>` : ""}
           ${cvBadges}
         </div>` : "";
 
