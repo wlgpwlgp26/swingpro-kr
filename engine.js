@@ -3695,6 +3695,152 @@
   }
 
   /**
+   * 🔬 퀀트 정밀 예측: ① 유사 차트 20일 모양 매칭(TOP 10) + ② 몬테카를로 1,000회 확률 분포(P20/P50/P80)
+   */
+  function computeQuantForecast(rows, horizonDays = 15) {
+    const n = rows ? rows.length : 0;
+    if (n < 60) return null;
+    const cur = rows[n - 1].close;
+    if (!cur || cur <= 0) return null;
+
+    // 결정론적 난수 생성기 (같은 종목·같은 날엔 항상 동일한 시뮬레이션 결과 유지)
+    let seed = (Math.round(cur) * 2654435761 + n * 1013904223 + horizonDays * 97) >>> 0;
+    const rand = () => {
+      seed = (seed + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const randNorm = () => {
+      const u1 = Math.max(1e-7, rand());
+      const u2 = rand();
+      return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+    };
+
+    const pctAt = (arr, q) => {
+      if (!arr.length) return 0;
+      const idx = Math.max(0, Math.min(arr.length - 1, Math.floor((arr.length - 1) * q)));
+      return arr[idx];
+    };
+
+    // ① 몬테카를로 1,000회 확률 시뮬레이션 (종목 실제 최근 120~240일 일별 로그 수익률 분포)
+    const lookRet = Math.min(n - 1, 220);
+    const rets = [];
+    for (let k = n - lookRet; k < n; k++) {
+      const p0 = rows[k - 1].close, p1 = rows[k].close;
+      if (p0 > 0 && p1 > 0) rets.push(Math.log(p1 / p0));
+    }
+    let mu = 0, varSum = 0;
+    if (rets.length >= 20) {
+      mu = rets.reduce((s, v) => s + v, 0) / rets.length;
+      varSum = rets.reduce((s, v) => s + (v - mu) ** 2, 0) / rets.length;
+    }
+    // 극단적 추세 과대투영 방지: 드리프트와 변동성 안전 클램프
+    mu = Math.max(-0.0025, Math.min(0.0025, mu));
+    const sigma = Math.max(0.008, Math.min(0.065, Math.sqrt(varSum || 0.0004)));
+    const SIMS = 1000;
+    const mcFinals = new Array(SIMS);
+    let mcUp = 0;
+    const drift = (mu - 0.5 * sigma * sigma) * horizonDays;
+    const volH = sigma * Math.sqrt(horizonDays);
+    for (let s = 0; s < SIMS; s++) {
+      const retPct = (Math.exp(drift + volH * randNorm()) - 1) * 100;
+      mcFinals[s] = retPct;
+      if (retPct > 0) mcUp++;
+    }
+    mcFinals.sort((a, b) => a - b);
+    const mc = {
+      upProb: Math.round((mcUp / SIMS) * 100),
+      p20: Math.round(pctAt(mcFinals, 0.20) * 10) / 10,
+      p50: Math.round(pctAt(mcFinals, 0.50) * 10) / 10,
+      p80: Math.round(pctAt(mcFinals, 0.80) * 10) / 10,
+      sigmaPct: Math.round(sigma * 1000) / 10
+    };
+
+    // ② 유사 차트 20일 모양 매칭 (피어슨 상관계수 TOP 10)
+    const W = 20;
+    const maxStart = n - W - horizonDays - 1;
+    let pattern = null;
+    if (maxStart >= 15) {
+      const buildVec = (sIdx) => {
+        const base = rows[sIdx].close;
+        const vec = new Array(W);
+        let sum = 0;
+        for (let j = 0; j < W; j++) {
+          const v = base > 0 ? (rows[sIdx + j].close / base - 1) : 0;
+          vec[j] = v;
+          sum += v;
+        }
+        const mean = sum / W;
+        let norm2 = 0;
+        for (let j = 0; j < W; j++) {
+          vec[j] -= mean;
+          norm2 += vec[j] * vec[j];
+        }
+        return { vec, norm: Math.sqrt(norm2) };
+      };
+
+      const curVec = buildVec(n - W);
+      if (curVec.norm > 1e-6) {
+        const cands = [];
+        for (let s = 0; s <= maxStart; s++) {
+          const hVec = buildVec(s);
+          if (hVec.norm <= 1e-6) continue;
+          let dot = 0;
+          for (let j = 0; j < W; j++) dot += curVec.vec[j] * hVec.vec[j];
+          const corr = dot / (curVec.norm * hVec.norm);
+          if (corr >= 0.35) {
+            const entryC = rows[s + W - 1].close;
+            const fwdC = rows[s + W - 1 + horizonDays].close;
+            if (entryC > 0 && fwdC > 0) {
+              cands.push({ idx: s, corr, fwdRet: ((fwdC / entryC) - 1) * 100 });
+            }
+          }
+        }
+        cands.sort((a, b) => b.corr - a.corr);
+        // 겹치는 구간 제외(최소 5봉 간격) TOP 10 추출
+        const picked = [];
+        for (const c of cands) {
+          if (picked.some((p) => Math.abs(p.idx - c.idx) < 5)) continue;
+          picked.push(c);
+          if (picked.length >= 10) break;
+        }
+        if (picked.length >= 4) {
+          const fwdArr = picked.map((p) => p.fwdRet).sort((a, b) => a - b);
+          const wins = picked.filter((p) => p.fwdRet > 0).length;
+          const avgCorr = Math.round((picked.reduce((s, p) => s + p.corr, 0) / picked.length) * 100);
+          pattern = {
+            count: picked.length,
+            avgSimPct: avgCorr,
+            upProb: Math.round((wins / picked.length) * 100),
+            p20: Math.round(pctAt(fwdArr, 0.20) * 10) / 10,
+            p50: Math.round(pctAt(fwdArr, 0.50) * 10) / 10,
+            p80: Math.round(pctAt(fwdArr, 0.80) * 10) / 10
+          };
+        }
+      }
+    }
+
+    // 결합 예상치 (유사 패턴이 있으면 50% 패턴 + 50% 몬테카를로, 없으면 100% 몬테카를로)
+    const clampR = (v) => Math.max(-30, Math.min(35, Math.round(v * 10) / 10));
+    const bullPct = clampR(pattern ? (pattern.p80 * 0.5 + mc.p80 * 0.5) : mc.p80);
+    const basePct = clampR(pattern ? (pattern.p50 * 0.5 + mc.p50 * 0.5) : mc.p50);
+    const bearPct = clampR(pattern ? (pattern.p20 * 0.5 + mc.p20 * 0.5) : mc.p20);
+    const upProb = pattern ? Math.round(pattern.upProb * 0.55 + mc.upProb * 0.45) : mc.upProb;
+
+    return {
+      horizonDays,
+      mc,
+      pattern,
+      upProb,
+      bullPct, basePct, bearPct,
+      bullTarget: roundKrxPrice(cur * (1 + bullPct / 100)),
+      baseTarget: roundKrxPrice(cur * (1 + basePct / 100)),
+      bearTarget: roundKrxPrice(cur * (1 + bearPct / 100))
+    };
+  }
+
+  /**
    * 🔮 기간별 향후 전망 예측 (초단기 1~5일 · 중기 2~4주 · 장기 1~3개월) + 차트 미래 경로 데이터
    */
   function computeHorizonOutlook(analysis, bt, marketRegime = null) {
@@ -3847,44 +3993,65 @@
 
     const pct = (t) => cur > 0 ? Math.round(((t / cur) - 1) * 1000) / 10 : 0;
 
+    // 🔬 퀀트 정밀 예측 (유사 차트 20일 모양 매칭 TOP 10 + 몬테카를로 1,000회 분포)
+    const q5 = computeQuantForecast(rows, 5);
+    const q15 = computeQuantForecast(rows, 15);
+    const q40 = computeQuantForecast(rows, 40);
+
+    // 기존 지표 기반 확률과 퀀트(유사패턴+몬테카를로) 확률을 균형 결합 (70% 기존 + 30% 퀀트)
+    const blendProb = (base, q) => q ? Math.max(15, Math.min(85, Math.round(base * 0.7 + q.upProb * 0.3))) : base;
+    const sUpFinal = blendProb(sUp, q5);
+    const mUpFinal = blendProb(mUp, q15);
+    const lUpFinal = blendProb(lUp, q40);
+
+    const fpBull = q15 ? q15.bullTarget : mSc.bullTarget;
+    const fpBase = q15 ? q15.baseTarget : roundKrxPrice((mSc.baseLow + mSc.baseHigh) / 2);
+    const fpBear = q15 ? q15.bearTarget : mSc.bearTarget;
+
     return {
       short: {
         title: "⚡ 초단기 (1~5일)",
-        upProb: sUp, downProb: 100 - sUp, label: sLabel, tone: sTone,
-        bullTarget: sBull, bullPct: pct(sBull),
-        baseLow: sBaseLow, baseHigh: sBaseHigh,
-        bearTarget: sBear, bearPct: pct(sBear),
+        upProb: sUpFinal, downProb: 100 - sUpFinal, label: sLabel, tone: sTone,
+        bullTarget: q5 ? q5.bullTarget : sBull, bullPct: q5 ? q5.bullPct : pct(sBull),
+        baseLow: q5 ? Math.min(sBaseLow, q5.baseTarget) : sBaseLow,
+        baseHigh: q5 ? Math.max(sBaseHigh, q5.baseTarget) : sBaseHigh,
+        bearTarget: q5 ? q5.bearTarget : sBear, bearPct: q5 ? q5.bearPct : pct(sBear),
         hist: h5,
+        quant: q5,
         pivotText: `5일선(${Math.round(ma5).toLocaleString()}원) 종가 유지 시 단기 상승 유효 · 이탈 시 눌림 전환`,
         reasons: sReasons.slice(0, 3)
       },
       mid: {
         title: "📈 중기 (2~4주)",
-        upProb: mUp, downProb: 100 - mUp, label: mLabel, tone: mTone,
-        bullTarget: mSc.bullTarget, bullPct: mSc.bullPct,
-        baseLow: mSc.baseLow, baseHigh: mSc.baseHigh,
-        bearTarget: mSc.bearTarget, bearPct: mSc.bearPct,
+        upProb: mUpFinal, downProb: 100 - mUpFinal, label: mLabel, tone: mTone,
+        bullTarget: fpBull, bullPct: pct(fpBull),
+        baseLow: q15 ? Math.min(mSc.baseLow, fpBase) : mSc.baseLow,
+        baseHigh: q15 ? Math.max(mSc.baseHigh, fpBase) : mSc.baseHigh,
+        bearTarget: fpBear, bearPct: pct(fpBear),
         hist: h20,
+        quant: q15,
         pivotText: `20일선(${Math.round(ma20).toLocaleString()}원) 지지 시 중기 강세 유지 · 이탈 시 60일선(${Math.round(ma60).toLocaleString()}원)까지 조정 유의`,
         reasons: mReasons.slice(0, 3)
       },
       long: {
         title: "🏛️ 장기 (1~3개월)",
-        upProb: lUp, downProb: 100 - lUp, label: lLabel, tone: lTone,
-        bullTarget: lBull, bullPct: pct(lBull),
-        baseLow: lBaseLow, baseHigh: lBaseHigh,
-        bearTarget: lBear, bearPct: pct(lBear),
+        upProb: lUpFinal, downProb: 100 - lUpFinal, label: lLabel, tone: lTone,
+        bullTarget: q40 ? q40.bullTarget : lBull, bullPct: q40 ? q40.bullPct : pct(lBull),
+        baseLow: q40 ? Math.min(lBaseLow, q40.baseTarget) : lBaseLow,
+        baseHigh: q40 ? Math.max(lBaseHigh, q40.baseTarget) : lBaseHigh,
+        bearTarget: q40 ? q40.bearTarget : lBear, bearPct: q40 ? q40.bearPct : pct(lBear),
         hist: h40,
+        quant: q40,
         pivotText: `60일선(${Math.round(ma60).toLocaleString()}원)·224일선(${Math.round(ma224).toLocaleString()}원) 위 안착 시 장기 추세 유효`,
         reasons: lReasons.slice(0, 3)
       },
       futurePath: {
-        bull: mSc.bullTarget,
-        base: roundKrxPrice((mSc.baseLow + mSc.baseHigh) / 2),
-        bear: mSc.bearTarget,
-        bullPct: mSc.bullPct,
-        basePct: pct(roundKrxPrice((mSc.baseLow + mSc.baseHigh) / 2)),
-        bearPct: mSc.bearPct
+        bull: fpBull,
+        base: fpBase,
+        bear: fpBear,
+        bullPct: pct(fpBull),
+        basePct: pct(fpBase),
+        bearPct: pct(fpBear)
       }
     };
   }
@@ -4240,6 +4407,7 @@
     analyzePriceAction,
     computeChartSignals,
     computeChartProbability,
+    computeQuantForecast,
     computeHorizonOutlook,
     computeBuySellZone,
     buildMarketFilterMap,
