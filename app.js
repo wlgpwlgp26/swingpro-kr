@@ -2669,13 +2669,14 @@
               <div class="idx-chg ${chgCls}">${sign}${m.changeRate.toFixed(2)}%</div>
             </div>
           </div>
-          <div class="sc-meta">
-            <span class="tag tag-strat">${r.strategyType}</span>
-            <span class="tag">RS ${r.rsRating}</span>
-            <span class="tag tag-risk">손절 -${r.tradePlan.riskPct}%</span>
-            ${r.isRealDoubleBuy ? `<span class="tag tag-sup">🏦 찐쌍끌이</span>` : r.isConsecDoubleBuy ? `<span class="tag tag-sup">🏦 연속쌍끌이</span>` : ""}
-            ${r.isMineFree === false ? `<span class="tag" style="background:#FEF2F2;color:#DC2626;border-color:#FECACA;">💣 재무주의</span>` : ""}
-          </div>
+          <div class="sc-meta">${(() => {
+            const tags = [`<span class="tag tag-strat">${r.strategyType}</span>`, `<span class="tag">RS ${r.rsRating}</span>`, `<span class="tag tag-risk">손절 -${r.tradePlan.riskPct}%</span>`];
+            if (r.isRealDoubleBuy) tags.unshift(`<span class="tag tag-sup">🏦 찐쌍끌이</span>`);
+            else if (r.isConsecDoubleBuy) tags.unshift(`<span class="tag tag-sup">🏦 연속쌍끌이</span>`);
+            if (r.isMineFree === false) tags.push(`<span class="tag" style="background:#FEF2F2;color:#DC2626;border-color:#FECACA;">💣 재무주의</span>`);
+            const extra = Math.max(0, tags.length - 3);
+            return tags.slice(0, 3).join("") + (extra ? `<span class="tag" style="color:#64748B;">+${extra}</span>` : "");
+          })()}</div>
         </div>`;
     }).join("");
 
@@ -2800,10 +2801,6 @@
           <div style="width:${upProb}%; background:linear-gradient(90deg,#FB7185,#E11D48);"></div>
           <div style="width:${downProb}%; background:linear-gradient(90deg,#60A5FA,#2563EB);"></div>
         </div>
-        <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px; font-size:11.5px; color:#334155; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:6px 9px; margin-bottom:9px;">
-          <span>📐 기대값(EV): <b class="${evCls}">${p.expectedValuePct >= 0 ? "+" : ""}${p.expectedValuePct}%</b></span>
-          <span>📊 ${histTxt}</span>
-        </div>
         <div class="scen-grid" style="margin-bottom:8px;">
           <div class="scen-box" style="border-color:#FECACA; background:#FFF1F2;">
             <div class="lbl" style="color:#E11D48;">📈 강세 목표</div>
@@ -2821,10 +2818,27 @@
             <div class="sub">${sc.bearPct}%</div>
           </div>
         </div>
-        ${quantHtml}
-        ${reasonsHtml}
-        ${pivotHtml}
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px; font-size:11px; color:#334155; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:6px 9px; margin-bottom:7px;">
+          <span>📐 기대값 <b class="${evCls}">${p.expectedValuePct >= 0 ? "+" : ""}${p.expectedValuePct}%</b>${sa ? ` · 적중률 <b>${sa.accuracyPct}%</b>` : ""}${cv ? ` · 신뢰도 <b>${cv.confidence}</b>` : ""}</span>
+          <button class="btn btn-sm" id="btnToggleProbDetail" style="padding:2px 8px; font-size:10.5px;">🔬 상세 근거 ▾</button>
+        </div>
+        <div id="probDetailBox" style="display:none;">
+          ${quantHtml}
+          <div style="font-size:11px; color:#475569; margin-bottom:6px;">📊 ${histTxt}</div>
+          ${reasonsHtml}
+          ${pivotHtml}
+        </div>
       `;
+      const tdBtn = document.getElementById("btnToggleProbDetail");
+      if (tdBtn) {
+        tdBtn.addEventListener("click", () => {
+          const box = document.getElementById("probDetailBox");
+          if (!box) return;
+          const open = box.style.display !== "none";
+          box.style.display = open ? "none" : "block";
+          tdBtn.textContent = open ? "🔬 상세 근거 ▾" : "🔬 상세 근거 ▲";
+        });
+      }
       const hb = document.getElementById("btnHelpProb");
       if (hb) hb.addEventListener("click", () => openGuideModal("horizon_outlook"));
       card.querySelectorAll("[data-hz]").forEach((btn) => {
@@ -3423,6 +3437,15 @@
       chart.draw();
     });
   };
+  if (document.getElementById("btnToggleExtraChips")) {
+    document.getElementById("btnToggleExtraChips").addEventListener("click", (e) => {
+      const box = document.getElementById("extraChartChips");
+      if (!box) return;
+      const open = box.style.display !== "none";
+      box.style.display = open ? "none" : "flex";
+      e.target.textContent = open ? "⚙️ 지표 ▾" : "⚙️ 지표 ▲";
+    });
+  }
   bindChip("togSig", "chipSig", "showSignals");
   bindChip("togForecast", "chipForecast", "showForecast");
   bindChip("togMa", "chipMa", "showMa");
