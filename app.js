@@ -13,6 +13,7 @@
     JOURNAL: "jib_journal_v1",
     SCAN: "jib_last_scan_v1",
     WHALE: "jib_whale_scan_v1",
+    DB: "jib_db_scan_v1",
     PREFS: "jib_prefs_v1"
   };
 
@@ -37,8 +38,10 @@
     scanning: false,
     cancelled: false,
     whaleResults: [],
+    dbResults: [],
     whaleScanning: false,
     whaleCancelled: false,
+    scanMode: "SWING",
     currentTab: "home",
     sectorData: { industries: [], themes: [] },
     leadingSectorMap: new Map(),
@@ -1653,8 +1656,76 @@
     }
   }
 
-  document.getElementById("btnScan").addEventListener("click", startScan);
-  document.getElementById("btnStop").addEventListener("click", () => { state.cancelled = true; });
+  // 🎯 통합 스캐너 실행기 (드롭다운에서 선택한 모드에 따라 실행)
+  const SCAN_MODE_INFO = {
+    SWING: {
+      btnText: "🚀 스윙 스캔 시작",
+      desc: "유동성·시총 기준에 맞는 종목을 분석해 추천 탭에 점수순으로 정렬합니다.",
+      guide: "strategy"
+    },
+    CLOSING: {
+      btnText: "🌆 종가베팅 스캔 시작",
+      desc: "당일 고가 마감(종가강도 70%+ · 양봉) + 거래량 폭발 종목을 고속 포착해 추천 탭에 띄웁니다.",
+      guide: "closing_bet"
+    },
+    WHALE: {
+      btnText: "🕵️ 전종목 매집 스캔 시작",
+      desc: "시총·거래대금 조건을 무시하고 전종목에서 바닥 공구리·매집봉·OBV 숨은매집 차트를 찾습니다.",
+      guide: "whale_scanner"
+    },
+    DOUBLE_BOTTOM: {
+      btnText: "📐 쌍바닥·하락채널 스캔 시작",
+      desc: "장기 하락 채널 + 수평 쌍바닥 지지 후 20·60·120·224일선 돌파 전환 차트를 전종목에서 찾습니다.",
+      guide: "falling_bottom"
+    }
+  };
+
+  function updateScanModeUI(mode) {
+    state.scanMode = mode || "SWING";
+    const info = SCAN_MODE_INFO[state.scanMode] || SCAN_MODE_INFO.SWING;
+    const optSwing = document.getElementById("optSwing");
+    const optWhale = document.getElementById("optWhale");
+    const optDb = document.getElementById("optDoubleBottom");
+    if (optSwing) optSwing.style.display = state.scanMode === "SWING" ? "block" : "none";
+    if (optWhale) optWhale.style.display = state.scanMode === "WHALE" ? "block" : "none";
+    if (optDb) optDb.style.display = state.scanMode === "DOUBLE_BOTTOM" ? "block" : "none";
+    const desc = document.getElementById("scanModeDesc");
+    if (desc) desc.textContent = info.desc;
+    const btn = document.getElementById("btnScan");
+    if (btn && !state.scanning && !state.whaleScanning) btn.textContent = info.btnText;
+    if (state.scanMode === "WHALE" || state.scanMode === "DOUBLE_BOTTOM") {
+      renderInlineScanResults();
+    } else {
+      const tb = document.getElementById("whaleResultToolbar");
+      const bx = document.getElementById("whaleResultBox");
+      if (tb) tb.style.display = "none";
+      if (bx) bx.innerHTML = "";
+    }
+  }
+
+  function runSelectedScan() {
+    const mode = (document.getElementById("selScanMode") && document.getElementById("selScanMode").value) || "SWING";
+    if (mode === "CLOSING") startClosingBetScan();
+    else if (mode === "WHALE") startWhaleScan();
+    else if (mode === "DOUBLE_BOTTOM") startDoubleBottomScan();
+    else startScan();
+  }
+
+  if (document.getElementById("selScanMode")) {
+    document.getElementById("selScanMode").addEventListener("change", (e) => updateScanModeUI(e.target.value));
+  }
+  if (document.getElementById("btnScanModeHelp")) {
+    document.getElementById("btnScanModeHelp").addEventListener("click", () => {
+      const info = SCAN_MODE_INFO[state.scanMode] || SCAN_MODE_INFO.SWING;
+      openGuideModal(info.guide);
+    });
+  }
+
+  document.getElementById("btnScan").addEventListener("click", runSelectedScan);
+  document.getElementById("btnStop").addEventListener("click", () => {
+    state.cancelled = true;
+    state.whaleCancelled = true;
+  });
 
   // ⚡ 장중 5초 급등·돌파 퀵 레이더 (거래량/상승/주도섹터 상위 35종목 초고속 스캔)
   async function startQuickRadar() {
@@ -1854,10 +1925,72 @@
   // 🕵️ 전종목 작전주 · 세력 매집 차트 스캐너 (거래대금·시총 완전 무시)
   // ------------------------------------------------------------------
   function setWhaleProgress(pct, text) {
-    const bar = document.getElementById("whaleProgBar");
-    const txt = document.getElementById("whaleProgText");
-    if (bar) bar.style.width = `${pct}%`;
-    if (txt) txt.textContent = text;
+    setProgress(pct, text);
+  }
+
+  function renderInlineScanResults() {
+    if (state.scanMode === "DOUBLE_BOTTOM") return renderDoubleBottomResults();
+    return renderWhaleResults();
+  }
+
+  function renderDoubleBottomResults() {
+    const box = document.getElementById("whaleResultBox");
+    const bar = document.getElementById("whaleResultToolbar");
+    const lbl = document.getElementById("whaleCountLbl");
+    if (!box) return;
+    const all = state.dbResults || [];
+    if (!all.length) {
+      if (bar) bar.style.display = "none";
+      box.innerHTML = "";
+      return;
+    }
+    if (bar) bar.style.display = "flex";
+    const flt = (document.getElementById("selDbFilter") && document.getElementById("selDbFilter").value) || "ALL";
+    const q = ((document.getElementById("inpWhaleSearch") && document.getElementById("inpWhaleSearch").value) || "").trim().toLowerCase();
+
+    let list = all.filter((x) => {
+      if (flt === "EARLY" && x.phase !== "EARLY") return false;
+      if (flt === "TURN" && x.phase !== "TURN") return false;
+      if (q && !x.name.toLowerCase().includes(q) && !x.code.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    list.sort((a, b) => b.accumScore - a.accumScore || a.lowDiffPct - b.lowDiffPct);
+
+    if (lbl) lbl.textContent = `쌍바닥 포착 ${list.length}종목 (전체 ${all.length}건)`;
+    if (!list.length) {
+      box.innerHTML = `<div class="empty-box" style="padding:14px 8px; font-size:12px;">선택한 단계에 맞는 종목이 없습니다.</div>`;
+      return;
+    }
+
+    box.innerHTML = list.slice(0, 60).map((x) => {
+      const chgCls = x.changeRate > 0 ? "up" : x.changeRate < 0 ? "down" : "";
+      const chgStr = `${x.changeRate >= 0 ? "+" : ""}${x.changeRate.toFixed(2)}%`;
+      const mcapStr = x.marketCapEok >= 10000 ? `${(x.marketCapEok / 10000).toFixed(1)}조` : `${Math.round(x.marketCapEok).toLocaleString()}억`;
+      const tags = (x.signals || []).map((s) => `<span class="tag tag-strat">${s}</span>`).join("");
+      return `
+        <div class="whale-item" data-wcode="${x.code}">
+          <div class="whale-item-top">
+            <div style="display:flex; align-items:center; gap:5px; min-width:0;">
+              <span class="whale-phase ${x.phase}">${x.phaseLabel}</span>
+              <b style="font-size:13.5px; color:#0F172A; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${x.name}</b>
+              <span style="font-size:10.5px; color:#64748B;">${x.code}</span>
+            </div>
+            <span style="font-size:12px; font-weight:900; color:#1D4ED8; white-space:nowrap;">${x.accumScore}점</span>
+          </div>
+          <div class="row" style="justify-content:space-between; font-size:11.5px; margin-bottom:4px;">
+            <span><b>${x.closePrice.toLocaleString()}원</b> <span class="${chgCls}" style="font-weight:700;">${chgStr}</span></span>
+            <span style="color:#475569; font-size:11px;">시총 ${mcapStr} · 바닥比 +${x.riseFromBottomPct}%</span>
+          </div>
+          <div style="font-size:11px; color:#1E40AF; font-weight:700; margin-bottom:5px;">
+            📐 수평 쌍바닥 지지: ${x.leftLow.toLocaleString()}원 / ${x.rightLow.toLocaleString()}원 (오차 ${x.lowDiffPct}%)
+          </div>
+          <div class="sc-meta">${tags}</div>
+        </div>
+      `;
+    }).join("");
+    box.querySelectorAll(".whale-item").forEach((el) => {
+      el.addEventListener("click", () => openStockByCode(el.dataset.wcode));
+    });
   }
 
   function renderWhaleResults() {
@@ -1931,8 +2064,6 @@
     const snap = lsLoad(LS_KEYS.WHALE, null);
     if (!snap || !Array.isArray(snap.items) || !snap.items.length) return;
     state.whaleResults = snap.items;
-    setWhaleProgress(100, `최근 전종목 스캔 ${snap.savedAt} · ${snap.items.length}종목 포착`);
-    renderWhaleResults();
   }
 
   async function startWhaleScan() {
@@ -1945,8 +2076,8 @@
     state.whaleResults = [];
     renderWhaleResults();
 
-    const btnStart = document.getElementById("btnWhaleScan");
-    const btnStop = document.getElementById("btnWhaleStop");
+    const btnStart = document.getElementById("btnScan");
+    const btnStop = document.getElementById("btnStop");
     if (btnStart) btnStart.disabled = true;
     if (btnStop) btnStop.style.display = "inline-block";
 
@@ -2018,22 +2149,98 @@
       setWhaleProgress(0, "오류 발생");
     } finally {
       state.whaleScanning = false;
-      if (btnStart) btnStart.disabled = false;
+      if (btnStart) { btnStart.disabled = false; btnStart.textContent = (SCAN_MODE_INFO[state.scanMode] || SCAN_MODE_INFO.SWING).btnText; }
       if (btnStop) btnStop.style.display = "none";
     }
   }
 
-  if (document.getElementById("btnWhaleScan")) {
-    document.getElementById("btnWhaleScan").addEventListener("click", startWhaleScan);
+  // 📐 전종목 하락채널 돌파 · 수평 큰 쌍바닥 스캐너
+  async function startDoubleBottomScan() {
+    if (state.whaleScanning || state.scanning) {
+      alert("이미 다른 스캔이 진행 중입니다. 완료 후 시도해 주세요.");
+      return;
+    }
+    state.whaleScanning = true;
+    state.whaleCancelled = false;
+    state.dbResults = [];
+    renderDoubleBottomResults();
+
+    const btnStart = document.getElementById("btnScan");
+    const btnStop = document.getElementById("btnStop");
+    if (btnStart) btnStart.disabled = true;
+    if (btnStop) btnStop.style.display = "inline-block";
+
+    try {
+      const mVal = (document.getElementById("selDbMarket") && document.getElementById("selDbMarket").value) || "ALL";
+      const markets = mVal === "ALL" ? ["KOSPI", "KOSDAQ"] : [mVal];
+      const excludePreferred = document.getElementById("chkExclPref") ? document.getElementById("chkExclPref").checked : true;
+
+      setProgress(3, "코스피·코스닥 전종목 목록 수집 중 (쌍바닥·하락채널)...");
+      const allStocks = await window.SwingEngine.fetchAllKrxStocks({
+        markets, excludePreferred,
+        onProgress: (mkt, cnt) => setProgress(5, `${mkt} 전종목 수집 중... (현재 ${cnt.toLocaleString()}종목)`),
+        isCancelled: () => state.whaleCancelled
+      });
+      if (state.whaleCancelled) { setProgress(0, "쌍바닥 스캔 중지됨"); return; }
+      if (!allStocks.length) { setProgress(0, "전종목 목록을 불러오지 못했습니다."); return; }
+
+      const total = allStocks.length;
+      setProgress(10, `총 ${total.toLocaleString()}종목 하락채널·쌍바닥 차트 스캔 시작...`);
+      let lastRenderCount = 0, lastRenderTs = Date.now();
+
+      await window.SwingEngine.runPool(
+        allStocks, 16,
+        async (meta) => {
+          const rows = await window.SwingEngine.fetchOhlcv(meta.code, 420);
+          if (!rows || rows.length < 100) return null;
+          const hit = window.SwingEngine.analyzeFallingChannelBottom(meta, rows);
+          if (hit) state.dbResults.push(hit);
+          return null;
+        },
+        (done, tot) => {
+          const pct = 10 + Math.round((done / tot) * 89);
+          setProgress(pct, `쌍바닥 스캔 (${done.toLocaleString()}/${tot.toLocaleString()}) · 포착 ${state.dbResults.length}종목`);
+          const now = Date.now();
+          if (state.dbResults.length !== lastRenderCount && (now - lastRenderTs > 900 || done === tot)) {
+            lastRenderCount = state.dbResults.length;
+            lastRenderTs = now;
+            renderDoubleBottomResults();
+          }
+        },
+        () => state.whaleCancelled
+      );
+
+      state.dbResults.sort((a, b) => b.accumScore - a.accumScore || a.lowDiffPct - b.lowDiffPct);
+      const savedAt = new Date().toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+      lsSave(LS_KEYS.DB, { savedAt, items: state.dbResults.slice(0, 200) });
+      renderDoubleBottomResults();
+      setProgress(100, state.whaleCancelled
+        ? `중지됨 · 쌍바닥 포착 ${state.dbResults.length}종목 저장`
+        : `완료! 전종목 ${total.toLocaleString()}개 중 하락채널·쌍바닥 ${state.dbResults.length}종목 포착`);
+    } catch (e) {
+      alert("쌍바닥 스캔 오류: " + e.message);
+      setProgress(0, "오류 발생");
+    } finally {
+      state.whaleScanning = false;
+      if (btnStart) { btnStart.disabled = false; btnStart.textContent = (SCAN_MODE_INFO[state.scanMode] || SCAN_MODE_INFO.SWING).btnText; }
+      if (btnStop) btnStop.style.display = "none";
+    }
   }
-  if (document.getElementById("btnWhaleStop")) {
-    document.getElementById("btnWhaleStop").addEventListener("click", () => { state.whaleCancelled = true; });
+
+  function restoreDbSnapshot() {
+    const snap = lsLoad(LS_KEYS.DB, null);
+    if (!snap || !Array.isArray(snap.items) || !snap.items.length) return;
+    state.dbResults = snap.items;
   }
+
   if (document.getElementById("selWhaleFilter")) {
-    document.getElementById("selWhaleFilter").addEventListener("change", renderWhaleResults);
+    document.getElementById("selWhaleFilter").addEventListener("change", renderInlineScanResults);
+  }
+  if (document.getElementById("selDbFilter")) {
+    document.getElementById("selDbFilter").addEventListener("change", renderInlineScanResults);
   }
   if (document.getElementById("inpWhaleSearch")) {
-    document.getElementById("inpWhaleSearch").addEventListener("input", renderWhaleResults);
+    document.getElementById("inpWhaleSearch").addEventListener("input", renderInlineScanResults);
   }
 
   // ------------------------------------------------------------------
@@ -3212,6 +3419,8 @@
   restorePrefs();
   restoreScanSnapshot();
   restoreWhaleSnapshot();
+  restoreDbSnapshot();
+  updateScanModeUI("SWING");
   renderWatchAndHoldings();
   refreshMarketSignals();
   refreshLeadingSectors();

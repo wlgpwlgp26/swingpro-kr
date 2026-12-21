@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>LDH투자 · 국내 스윙</title>
-  <link rel="stylesheet" href="style.css?v=43" />
+  <link rel="stylesheet" href="style.css?v=44" />
 </head>
 <body>
   <!-- LDH투자 MTS 스타일 딥 네이비 상단 헤더 -->
   <header class="app-header">
     <div class="row" style="gap:7px;">
       <span class="kis-brand"><span class="kis-mark">LDH</span>LDH투자</span>
-      <span class="ver-pill">v3.7</span>
+      <span class="ver-pill">v3.8</span>
       <span id="hdrDateText">실시간</span>
     </div>
     <div class="row" style="gap:5px;">
@@ -68,96 +68,121 @@
       </div>
     </div>
 
-    <div class="card">
-      <div class="card-title">
-        <span>⚡ 스윙 종목 자동 스캔</span>
+    <!-- 🎯 통합 종목 스캐너 (드롭다운으로 스윙 · 종가베팅 · 세력매집 · 쌍바닥 선택) -->
+    <div class="card" id="unifiedScannerCard">
+      <div class="card-title" style="margin-bottom:8px;">
+        <span style="display:inline-flex; align-items:center; gap:5px;">
+          <span>⚡ 통합 종목 스캐너</span>
+          <button class="help-btn" id="btnScanModeHelp" title="선택한 스캔 원리 설명">?</button>
+        </span>
         <span id="lastScanMeta" style="font-size:11px; color:#64748B; font-weight:600;"></span>
       </div>
-      <div class="form-grid">
-        <div class="field">
-          <label>대상 시장</label>
-          <select id="selMarket">
-            <option value="ALL">코스피 + 코스닥</option>
-            <option value="KOSPI">코스피 전용</option>
-            <option value="KOSDAQ">코스닥 전용</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>스캔 범위</label>
-          <select id="selScope">
-            <option value="60">빠른 스캔 (120+종목)</option>
-            <option value="100" selected>표준 스캔 (200+종목)</option>
-            <option value="160">정밀 스캔 (320+종목)</option>
-            <option value="300">광역 스캔 (600+종목)</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>최소 시총 (억원)</label>
-          <input type="number" id="inpMcap" value="1000" step="500" />
-        </div>
-        <div class="field">
-          <label>최소 거래대금 (억원)</label>
-          <input type="number" id="inpTval" value="50" step="50" />
+
+      <div class="field" style="margin-bottom:8px;">
+        <label style="font-size:11px; color:#475569; font-weight:700;">스캔 종류 선택</label>
+        <select id="selScanMode" style="font-weight:800; color:#0E2A47; background:#F8FAFC; border:1.5px solid #CBD5E1;">
+          <option value="SWING">⚡ 전체 스윙 스캔 (표준·정밀·광역)</option>
+          <option value="CLOSING">🌆 종가베팅 스캔 (15:00~15:20)</option>
+          <option value="WHALE">🕵️ 전종목 세력 매집 스캔 (시총·대금 무시)</option>
+          <option value="DOUBLE_BOTTOM">📐 하락채널 돌파 · 쌍바닥 스캔 (전종목)</option>
+        </select>
+      </div>
+
+      <div id="scanModeDesc" style="font-size:11.5px; color:#64748B; margin-bottom:8px; line-height:1.45;">
+        유동성·시총 기준에 맞는 종목을 분석해 추천 탭에 점수순으로 정렬합니다.
+      </div>
+
+      <!-- 옵션 1: 전체 스윙 스캔 -->
+      <div id="optSwing">
+        <div class="form-grid">
+          <div class="field">
+            <label>대상 시장</label>
+            <select id="selMarket">
+              <option value="ALL">코스피 + 코스닥</option>
+              <option value="KOSPI">코스피 전용</option>
+              <option value="KOSDAQ">코스닥 전용</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>스캔 범위</label>
+            <select id="selScope">
+              <option value="60">빠른 스캔 (120+종목)</option>
+              <option value="100" selected>표준 스캔 (200+종목)</option>
+              <option value="160">정밀 스캔 (320+종목)</option>
+              <option value="300">광역 스캔 (600+종목)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>최소 시총 (억원)</label>
+            <input type="number" id="inpMcap" value="1000" step="500" />
+          </div>
+          <div class="field">
+            <label>최소 거래대금 (억원)</label>
+            <input type="number" id="inpTval" value="50" step="50" />
+          </div>
         </div>
       </div>
+
+      <!-- 옵션 2: 전종목 세력 매집 스캔 -->
+      <div id="optWhale" style="display:none;">
+        <div class="form-grid" style="margin-bottom:6px;">
+          <div class="field">
+            <label>스캔 시장</label>
+            <select id="selWhaleMarket">
+              <option value="ALL">코스피 + 코스닥 전종목</option>
+              <option value="KOSDAQ">코스닥 전종목</option>
+              <option value="KOSPI">코스피 전종목</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>포착 필터</label>
+            <select id="selWhaleFilter">
+              <option value="ALL">정예 매집주 (75점+)</option>
+              <option value="LAUNCH">🚀 오늘 발사 시작</option>
+              <option value="READY">🔥 발사 임박만 (86점+)</option>
+              <option value="BAR2">📊 매집봉 2회 이상만</option>
+              <option value="NEAR_AVG">🎯 세력평단 근접 (±5%)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- 옵션 3: 하락채널 돌파 · 쌍바닥 스캔 -->
+      <div id="optDoubleBottom" style="display:none;">
+        <div class="form-grid" style="margin-bottom:6px;">
+          <div class="field">
+            <label>스캔 시장</label>
+            <select id="selDbMarket">
+              <option value="ALL">코스피 + 코스닥 전종목</option>
+              <option value="KOSDAQ">코스닥 전종목</option>
+              <option value="KOSPI">코스피 전종목</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>포착 단계</label>
+            <select id="selDbFilter">
+              <option value="ALL">전체 (초입 + 전환)</option>
+              <option value="EARLY">🌱 바닥 돌파 초입만</option>
+              <option value="TURN">🚀 장기선 돌파 전환만</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
       <label class="filter-label" style="margin-bottom:10px;">
         <input type="checkbox" id="chkExclPref" checked /> 우선주 · 스팩 · ETF/리츠 제외
       </label>
-      <div class="row" style="gap:6px; margin-bottom:6px;">
-        <button class="btn btn-primary" id="btnScan" style="flex:1.4;">🚀 전체 스윙 스캔</button>
-        <button class="btn" id="btnQuickRadar" style="flex:1; background:#FFFBEB; color:#B45309; border-color:#FDE68A; white-space:nowrap;">⚡ 5초 퀵 레이더</button>
-        <button class="btn btn-danger" id="btnStop" style="display:none; white-space:nowrap;">중지</button>
-      </div>
+
       <div class="row" style="gap:6px;">
-        <button class="btn" id="btnClosingBet" style="flex:1; background:linear-gradient(135deg,#1E3A8A 0%,#312E81 100%); color:#FFFFFF; border:none; font-weight:800;">🌆 종가베팅 스캔 (15:00~15:20)</button>
-        <button class="help-btn" data-guide="closing_bet" title="종가베팅 원리 설명">?</button>
+        <button class="btn btn-primary" id="btnScan" style="flex:1;">🚀 스윙 스캔 시작</button>
+        <button class="btn btn-danger" id="btnStop" style="display:none; white-space:nowrap;">중지</button>
       </div>
       <div class="prog-wrap">
         <div class="prog-bar" id="progBar"></div>
         <div class="prog-text" id="progText">대기 중</div>
       </div>
-    </div>
 
-    <!-- 🕵️ 전종목 작전주 · 세력 매집 차트 스캐너 (거래대금·시총 무시) -->
-    <div class="card whale-card" id="whaleScannerCard">
-      <div class="card-title" style="margin-bottom:6px;">
-        <span style="display:inline-flex; align-items:center; gap:5px;">
-          <span>🕵️ 전종목 세력 매집 스캐너</span>
-          <button class="help-btn" data-guide="whale_scanner" title="세력 매집 스캐너 원리">?</button>
-        </span>
-        <span class="whale-pill">시총·거래대금 무시</span>
-      </div>
-      <div style="font-size:11.5px; color:#64748B; margin-bottom:8px; line-height:1.45;">
-        코스피·코스닥 <b>전종목</b>의 일봉 차트를 스캔해 바닥 공구리·매집봉·OBV 숨은매집 종목을 실시간 포착합니다.
-      </div>
-      <div class="form-grid" style="margin-bottom:8px;">
-        <div class="field">
-          <label>스캔 시장</label>
-          <select id="selWhaleMarket">
-            <option value="ALL">코스피 + 코스닥 전종목</option>
-            <option value="KOSDAQ">코스닥 전종목</option>
-            <option value="KOSPI">코스피 전종목</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>포착 필터</label>
-          <select id="selWhaleFilter">
-            <option value="ALL">정예 매집주 (75점+)</option>
-            <option value="LAUNCH">🚀 오늘 발사 시작</option>
-            <option value="READY">🔥 발사 임박만 (86점+)</option>
-            <option value="BAR2">📊 매집봉 2회 이상만</option>
-            <option value="NEAR_AVG">🎯 세력평단 근접 (±5%)</option>
-          </select>
-        </div>
-      </div>
-      <div class="row" style="gap:6px;">
-        <button class="btn whale-btn" id="btnWhaleScan" style="flex:1;">🕵️ 전종목 매집 스캔 시작</button>
-        <button class="btn btn-danger" id="btnWhaleStop" style="display:none; white-space:nowrap;">중지</button>
-      </div>
-      <div class="prog-wrap" style="margin-top:8px;">
-        <div class="prog-bar whale-prog" id="whaleProgBar"></div>
-        <div class="prog-text" id="whaleProgText">대기 중 (시총·거래대금 제한 없음)</div>
-      </div>
+      <!-- 전종목 매집 / 쌍바닥 결과 표시 영역 (추천 탭과 별도 실시간 표시) -->
       <div id="whaleResultToolbar" class="row" style="display:none; justify-content:space-between; margin-top:10px; gap:6px;">
         <span id="whaleCountLbl" style="font-size:12px; font-weight:800; color:#4C1D95;">포착 0종목</span>
         <input type="text" id="inpWhaleSearch" placeholder="포착 종목 검색" style="width:130px; padding:4px 8px; font-size:11.5px;" />
@@ -592,9 +617,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=43"></script>
-  <script src="engine.js?v=43"></script>
-  <script src="chart.js?v=43"></script>
-  <script src="app.js?v=43"></script>
+  <script src="guides.js?v=44"></script>
+  <script src="engine.js?v=44"></script>
+  <script src="chart.js?v=44"></script>
+  <script src="app.js?v=44"></script>
 </body>
 </html>

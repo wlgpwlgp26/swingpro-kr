@@ -4011,10 +4011,171 @@
     };
   }
 
+  /**
+   * 📐 하락채널 돌파 · 수평 큰 쌍바닥 → 장기이평선(60·120·224) 전환 스캔 엔진
+   * - ① 장기 하락 채널(하향 평행/수렴 고점·저점 추세선)
+   * - ② 수평 지지선 쌍바닥(왼쪽 저점 vs 최근 저점 ±8.5% 이내)
+   * - ③ 채널 상단 돌파 후 5·20일선 상향 회전 (초입 EARLY)
+   * - ④ 60/120/224일 장기이평선 상향 돌파 · 계단식 상승 전환 (전환 TURN)
+   */
+  function analyzeFallingChannelBottom(meta, rows) {
+    if (!rows || rows.length < 100) return null;
+    const n = rows.length;
+    const last = rows[n - 1];
+    const close = last.close;
+    if (!close || close < 500) return null;
+
+    const sma = (len, offset = 0) => {
+      const end = n - offset;
+      const start = end - len;
+      if (start < 0) return null;
+      let s = 0;
+      for (let i = start; i < end; i++) s += rows[i].close;
+      return s / len;
+    };
+
+    const ma5 = sma(5);
+    const ma20 = sma(20);
+    const ma20Prev5 = sma(20, 5);
+    const ma60 = sma(60);
+    const ma120 = n >= 120 ? sma(120) : ma60;
+    const ma224 = n >= 224 ? sma(224) : ma120;
+    if (!ma5 || !ma20 || !ma60 || !ma20Prev5) return null;
+
+    // 20일 평균 거래량 3,000주 미만 초저유동성 왜곡 제외
+    let vol20 = 0;
+    for (let i = n - 20; i < n; i++) vol20 += (rows[i].volume || 0);
+    vol20 /= 20;
+    if (vol20 < 3000) return null;
+
+    // [1] 최근 220봉 내 왼쪽 바닥(leftLow)과 오른쪽(최근) 바닥(rightLow) 탐색
+    const look = Math.min(n - 5, 220);
+    const startIdx = n - look;
+    const recentWinStart = Math.max(startIdx + 25, n - 55);
+
+    let rightLow = Infinity, rightLowIdx = n - 10;
+    for (let i = recentWinStart; i < n - 1; i++) {
+      if (rows[i].low > 0 && rows[i].low < rightLow) {
+        rightLow = rows[i].low;
+        rightLowIdx = i;
+      }
+    }
+    if (!isFinite(rightLow) || rightLow <= 0) return null;
+
+    // 현재가가 이미 바닥 대비 너무 멀리(+95% 초과) 날아간 종목 또는 바닥 이탈 하락 진행 중 제외
+    const riseFromBottomPct = ((close / rightLow) - 1) * 100;
+    if (riseFromBottomPct < 3.0 || riseFromBottomPct > 95) return null;
+    if (close < ma20 * 0.985) return null; // 20일선 회복/지지 필수
+
+    // 왼쪽 바닥: rightLowIdx보다 최소 25봉~최대 170봉 앞 구간에서 유사한 수평 저점 탐색
+    const leftSearchEnd = Math.max(startIdx + 5, rightLowIdx - 22);
+    const leftSearchStart = Math.max(startIdx, rightLowIdx - 170);
+    let leftLow = Infinity, leftLowIdx = -1;
+    for (let i = leftSearchStart; i < leftSearchEnd; i++) {
+      if (rows[i].low > 0 && rows[i].low < leftLow) {
+        leftLow = rows[i].low;
+        leftLowIdx = i;
+      }
+    }
+    if (leftLowIdx < 0 || !isFinite(leftLow)) return null;
+
+    // 수평 쌍바닥 정합성 (±9.5% 이내 유사 저점)
+    const lowDiffPct = Math.abs((rightLow - leftLow) / Math.min(leftLow, rightLow)) * 100;
+    if (lowDiffPct > 9.5) return null;
+
+    // 두 바닥 사이의 중간 반등 고점 (W자 쌍바닥 넥라인 / 채널 상단 기준)
+    let midHigh = 0, midHighIdx = leftLowIdx;
+    for (let i = leftLowIdx + 3; i < rightLowIdx - 3; i++) {
+      if (rows[i].high > midHigh) { midHigh = rows[i].high; midHighIdx = i; }
+    }
+    const bouncePct = midHigh > 0 ? ((midHigh / Math.max(leftLow, rightLow)) - 1) * 100 : 0;
+    if (bouncePct < 7.0) return null; // 평평한 무변동 횡보 제외
+
+    // [2] 하락 채널 검증: midHighIdx ~ rightLowIdx 구간 고점들의 선형회귀 기울기가 음수(하락)
+    const chStart = midHighIdx;
+    const chEnd = rightLowIdx;
+    const chLen = chEnd - chStart + 1;
+    if (chLen < 12) return null;
+    let sx = 0, sy = 0, sxy = 0, sxx = 0;
+    for (let i = chStart; i <= chEnd; i++) {
+      const x = i - chStart;
+      const y = rows[i].high;
+      sx += x; sy += y; sxy += x * y; sxx += x * x;
+    }
+    const denom = chLen * sxx - sx * sx;
+    if (denom <= 0) return null;
+    const slope = (chLen * sxy - sx * sy) / denom;
+    const intercept = (sy - slope * sx) / chLen;
+    // 하락 기울기(채널 전체 기간 동안 최소 -3% 이상 하락) 확인
+    const slopeDropPct = ((slope * chLen) / Math.max(1, intercept)) * 100;
+    if (slopeDropPct > -2.5) return null;
+
+    // 오늘 가격에서 연장한 하락 채널 상단 저항선 돌파 여부
+    const chUpperNow = intercept + slope * (n - 1 - chStart);
+    const brokeChannel = close >= Math.min(midHigh, Math.max(chUpperNow, rightLow * 1.04)) * 0.99;
+    if (!brokeChannel) return null;
+
+    // [3] 이평선 회전 & 장기선 돌파 판별
+    const ma20Rising = ma20 >= ma20Prev5 * 0.998;
+    const shortBull = ma5 >= ma20 * 0.995;
+    if (!ma20Rising && !shortBull) return null;
+
+    const above60 = close >= ma60;
+    const above120 = close >= ma120;
+    const above224 = close >= ma224;
+    const maCrossCount = (above60 ? 1 : 0) + (above120 ? 1 : 0) + (above224 ? 1 : 0);
+
+    // 단계 분류
+    const isTurn = above60 && above120 && ma224 && above224 && ma5 > ma20;
+    const phase = isTurn ? "TURN" : "EARLY";
+    const phaseLabel = isTurn ? "🚀 장기선 돌파 전환" : "🌱 바닥 돌파 초입";
+
+    // 점수 산출 (0~100)
+    let score = 42;
+    const signals = [];
+    if (lowDiffPct <= 3.5) { score += 16; signals.push(`정밀 쌍바닥(오차 ${lowDiffPct.toFixed(1)}%)`); }
+    else if (lowDiffPct <= 6.5) { score += 11; signals.push(`수평 쌍바닥(${lowDiffPct.toFixed(1)}%)`); }
+    else { score += 6; signals.push("유사 이중바닥"); }
+
+    if (slopeDropPct <= -12) { score += 12; signals.push(`하락채널 돌파(${Math.round(slopeDropPct)}%)`); }
+    else { score += 8; signals.push("하락채널 돌파"); }
+
+    if (maCrossCount === 3) { score += 14; signals.push("60·120·224선 모두 돌파"); }
+    else if (maCrossCount === 2) { score += 10; signals.push("장기선 2개 돌파"); }
+    else if (maCrossCount === 1) { score += 5; signals.push("60일선 돌파"); }
+
+    if (ma5 > ma20 && ma20Rising) { score += 10; signals.push("5·20선 우상향 회전"); }
+    if (riseFromBottomPct >= 8 && riseFromBottomPct <= 45) { score += 8; signals.push(`바닥比 +${riseFromBottomPct.toFixed(0)}%`); }
+
+    const finalScore = Math.min(100, Math.round(score));
+    if (finalScore < 65) return null;
+
+    return {
+      code: meta.code,
+      name: meta.name,
+      market: meta.market,
+      closePrice: Math.round(close),
+      changeRate: meta.changeRate || 0,
+      marketCapEok: meta.marketCapEok || 0,
+      tradingValueEok: Math.round((meta.tradingValueEok || 0) * 10) / 10,
+      accumScore: finalScore,
+      phase,
+      phaseLabel,
+      leftLow: Math.round(leftLow),
+      rightLow: Math.round(rightLow),
+      lowDiffPct: Math.round(lowDiffPct * 10) / 10,
+      riseFromBottomPct: Math.round(riseFromBottomPct * 10) / 10,
+      bouncePct: Math.round(bouncePct * 10) / 10,
+      maCrossCount,
+      signals: signals.slice(0, 5)
+    };
+  }
+
   window.SwingEngine = {
     clearCache,
     getIntradayVolumeMultiplier,
     evaluateClosingBet,
+    analyzeFallingChannelBottom,
     fetchStockUniverse,
     fetchAllKrxStocks,
     analyzeWhaleAccumulation,
