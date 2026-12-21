@@ -2750,6 +2750,13 @@
         ? `<div style="font-size:11px; font-weight:700; color:#0E2A47; background:#F1F5F9; border-left:3px solid #F26D21; border-radius:6px; padding:6px 8px;">🎯 전환 기준: ${curHz.pivotText}</div>`
         : "";
       const q = curHz && curHz.quant;
+      const cv = curHz && curHz.crossVal;
+      const cvBadges = cv ? `<div style="display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin-top:5px;">` +
+        cv.axes.map((ax) => {
+          const bg = ax.state === "BULL" ? "#DCFCE7; color:#15803D;" : ax.state === "BEAR" ? "#FEE2E2; color:#B91C1C;" : "#F1F5F9; color:#475569;";
+          const dot = ax.state === "BULL" ? "●" : ax.state === "BEAR" ? "▲" : "○";
+          return `<div style="background:${bg} border-radius:6px; padding:3px 4px; text-align:center; font-size:9.8px; font-weight:800; line-height:1.25;">${dot} ${ax.label}<br><span style="font-weight:600; font-size:9px;">${ax.text}</span></div>`;
+        }).join("") + `</div><div style="font-size:10px; margin-top:4px; color:#5B21B6; font-weight:700;">4축 일치도: 강세 ${cv.bullHits}/4 · 약세 ${cv.bearHits}/4 · 신뢰도 <b>${cv.confidence}</b> (보정 ${cv.totalAdj >= 0 ? "+" : ""}${cv.totalAdj}%p)</div>` : "";
       const quantHtml = q ? `
         <div style="background:#F5F3FF; border:1px solid #DDD6FE; border-radius:8px; padding:6px 9px; font-size:11px; color:#4C1D95; margin-bottom:8px; line-height:1.5;">
           <b>🔬 퀀트 정밀 교차검증 (${q.horizonDays}거래일)</b><br>
@@ -2757,6 +2764,7 @@
             ? `• <b>유사 20일 차트 TOP ${q.pattern.count}</b> (유사도 ${q.pattern.avgSimPct}%): 상승 <b>${q.pattern.upProb}%</b> · 범위 ${q.pattern.p20 >= 0 ? "+" : ""}${q.pattern.p20}% ~ ${q.pattern.p80 >= 0 ? "+" : ""}${q.pattern.p80}%<br>`
             : `• 유사 20일 차트: 일치 표본 부족 (변동성 모델 단독 적용)<br>`}
           • <b>몬테카를로 1,000회</b> (일변동성 ${q.mc.sigmaPct}%): 상승 <b>${q.mc.upProb}%</b> · P20~P80 ${q.mc.p20 >= 0 ? "+" : ""}${q.mc.p20}% ~ ${q.mc.p80 >= 0 ? "+" : ""}${q.mc.p80}%
+          ${cvBadges}
         </div>` : "";
 
       card.innerHTML = `

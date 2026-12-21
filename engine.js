@@ -3998,8 +3998,56 @@
     const q15 = computeQuantForecast(rows, 15);
     const q40 = computeQuantForecast(rows, 40);
 
-    // 기존 지표 기반 확률과 퀀트(유사패턴+몬테카를로) 확률을 균형 결합 (70% 기존 + 30% 퀀트)
-    const blendProb = (base, q) => q ? Math.max(15, Math.min(85, Math.round(base * 0.7 + q.upProb * 0.3))) : base;
+    // 📊 4축 퀀트 다중 교차검증 (차트 외 정보: 수급 · 시장 · 실적 · 회전율)
+    let supplyState = "NEUTRAL", supplyTxt = "중립", supplyAdj = 0;
+    if (analysis.isRealDoubleBuy || (analysis.instMcapPct !== null && analysis.instMcapPct >= 0.25)) {
+      supplyState = "BULL"; supplyTxt = analysis.isRealDoubleBuy ? "찐쌍끌이" : "순매수 우위"; supplyAdj = 4;
+    } else if (analysis.instMcapPct !== null && analysis.instMcapPct <= -0.25) {
+      supplyState = "BEAR"; supplyTxt = "순매도 이탈"; supplyAdj = -4;
+    }
+
+    let mktState = "NEUTRAL", mktTxt = "중립장", mktAdj = 0;
+    if (marketRegime && marketRegime.signal === "GREEN") { mktState = "BULL"; mktTxt = "강세장"; mktAdj = 3; }
+    else if (marketRegime && marketRegime.signal === "RED") { mktState = "BEAR"; mktTxt = "약세장"; mktAdj = -5; }
+
+    let earnState = "NEUTRAL", earnTxt = "보통/미확인", earnAdj = 0;
+    const fndQ = analysis.fundamental;
+    if (fndQ && fndQ.isProfitable && fndQ.opIncomeYoy !== null && fndQ.opIncomeYoy >= 15) {
+      earnState = "BULL"; earnTxt = `이익+${Math.round(fndQ.opIncomeYoy)}%`; earnAdj = 3;
+    } else if ((fndQ && fndQ.isProfitable === false) || analysis.isMineFree === false) {
+      earnState = "BEAR"; earnTxt = "적자/지뢰"; earnAdj = -4;
+    } else if (fndQ && fndQ.isProfitable) {
+      earnState = "NEUTRAL"; earnTxt = "흑자 유지"; earnAdj = 1;
+    }
+
+    const vrNow = analysis.volRatio20 || 1;
+    const mcapNow = (analysis.meta && analysis.meta.marketCapEok) || 0;
+    const tvalNow = analysis.tradingValueEok || 0;
+    const turnoverPct = mcapNow > 0 ? Math.round((tvalNow / mcapNow) * 1000) / 10 : 0;
+    let turnState = "NEUTRAL", turnTxt = `${vrNow.toFixed(1)}배`, turnAdj = 0;
+    if (vrNow >= 1.5 && dcr >= 0.55 && turnoverPct <= 15) {
+      turnState = "BULL"; turnTxt = `유입 ${vrNow.toFixed(1)}배`; turnAdj = 3;
+    } else if ((vrNow >= 2.0 && dcr < 0.35) || turnoverPct >= 25) {
+      turnState = "BEAR"; turnTxt = "과열/투매"; turnAdj = -3;
+    }
+
+    const axes = [
+      { key: "supply", label: "수급", state: supplyState, text: supplyTxt },
+      { key: "market", label: "시장", state: mktState, text: mktTxt },
+      { key: "earn", label: "실적", state: earnState, text: earnTxt },
+      { key: "turn", label: "회전율", state: turnState, text: turnTxt }
+    ];
+    const bullHits = axes.filter((x) => x.state === "BULL").length;
+    const bearHits = axes.filter((x) => x.state === "BEAR").length;
+    const totalAdj = supplyAdj + mktAdj + earnAdj + turnAdj;
+    const confidence = (bullHits >= 3 || bearHits >= 3) ? "높음" : (bullHits >= 1 && bearHits >= 1) ? "낮음(엇갈림)" : "보통";
+    const crossVal = { axes, bullHits, bearHits, totalAdj, confidence };
+
+    // 기존 지표 기반 확률(70%) + 퀀트 예측(30%) + 4축 교차검증 보정
+    const blendProb = (base, q) => {
+      const b = q ? (base * 0.7 + q.upProb * 0.3) : base;
+      return Math.max(15, Math.min(85, Math.round(b + totalAdj)));
+    };
     const sUpFinal = blendProb(sUp, q5);
     const mUpFinal = blendProb(mUp, q15);
     const lUpFinal = blendProb(lUp, q40);
@@ -4018,6 +4066,7 @@
         bearTarget: q5 ? q5.bearTarget : sBear, bearPct: q5 ? q5.bearPct : pct(sBear),
         hist: h5,
         quant: q5,
+        crossVal,
         pivotText: `5일선(${Math.round(ma5).toLocaleString()}원) 종가 유지 시 단기 상승 유효 · 이탈 시 눌림 전환`,
         reasons: sReasons.slice(0, 3)
       },
@@ -4030,6 +4079,7 @@
         bearTarget: fpBear, bearPct: pct(fpBear),
         hist: h20,
         quant: q15,
+        crossVal,
         pivotText: `20일선(${Math.round(ma20).toLocaleString()}원) 지지 시 중기 강세 유지 · 이탈 시 60일선(${Math.round(ma60).toLocaleString()}원)까지 조정 유의`,
         reasons: mReasons.slice(0, 3)
       },
@@ -4042,9 +4092,11 @@
         bearTarget: q40 ? q40.bearTarget : lBear, bearPct: q40 ? q40.bearPct : pct(lBear),
         hist: h40,
         quant: q40,
+        crossVal,
         pivotText: `60일선(${Math.round(ma60).toLocaleString()}원)·224일선(${Math.round(ma224).toLocaleString()}원) 위 안착 시 장기 추세 유효`,
         reasons: lReasons.slice(0, 3)
       },
+      crossVal,
       futurePath: {
         bull: fpBull,
         base: fpBase,
