@@ -3416,6 +3416,10 @@
   window.addEventListener("resize", () => { if (state.currentTab === "detail") chart.draw(); });
 
   // 초기화 실행
+  if (window.SwingEngine && window.SwingEngine.isWebMode) {
+    const notice = document.getElementById("pcWebNotice");
+    if (notice) notice.style.display = "block";
+  }
   restorePrefs();
   restoreScanSnapshot();
   restoreWhaleSnapshot();

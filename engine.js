@@ -41,6 +41,48 @@
     }
   };
 
+  const _isWebMode = !(window.AndroidBridge && typeof window.AndroidBridge.fetchUrl === "function");
+  let _preferredWebProxy = -1; // -1: 미정, 0: direct, 1: allorigins, 2: corsproxy, 3: codetabs
+  const _WEB_PROXIES = [
+    (u) => u,
+    (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+    (u) => `https://corsproxy.io/?url=${encodeURIComponent(u)}`,
+    (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`
+  ];
+
+  async function fetchWithTimeout(targetUrl, ms = 11000) {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+    try {
+      const r = await fetch(targetUrl, ctrl ? { signal: ctrl.signal } : undefined);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return await r.text();
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async function webHttpGet(url) {
+    const order = [];
+    if (_preferredWebProxy >= 0) order.push(_preferredWebProxy);
+    for (let i = 0; i < _WEB_PROXIES.length; i++) {
+      if (i !== _preferredWebProxy) order.push(i);
+    }
+    let lastErr = null;
+    for (const idx of order) {
+      try {
+        const text = await fetchWithTimeout(_WEB_PROXIES[idx](url), idx === 0 ? 4000 : 11000);
+        if (text && text.length > 0) {
+          _preferredWebProxy = idx;
+          return text;
+        }
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error("CORS 프록시 응답 없음");
+  }
+
   function nativeHttpGet(url) {
     if (window.AndroidBridge && typeof window.AndroidBridge.fetchUrl === "function") {
       return new Promise((resolve, reject) => {
@@ -58,10 +100,7 @@
         window.AndroidBridge.fetchUrl(id, url);
       });
     }
-    return fetch(url).then((r) => {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.text();
-    });
+    return webHttpGet(url);
   }
 
   function parseNum(v) {
@@ -4172,6 +4211,7 @@
   }
 
   window.SwingEngine = {
+    isWebMode: _isWebMode,
     clearCache,
     getIntradayVolumeMultiplier,
     evaluateClosingBet,
