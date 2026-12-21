@@ -1,0 +1,319 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'index.html'
+      - 'style.css'
+      - 'engine.js'
+      - 'chart.js'
+      - 'app.js'
+      - 'guides.js'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Generate Android WebView project
+        run: |
+          mkdir -p android/app/src/main/java/com/ldhinvest/app
+          mkdir -p android/app/src/main/res/drawable
+          mkdir -p android/app/src/main/assets
+
+          # Copy web app assets into APK
+          cp index.html style.css engine.js chart.js app.js guides.js android/app/src/main/assets/
+
+          cat > android/settings.gradle << 'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "LDHInvest"
+          include ':app'
+          EOF
+
+          cat > android/build.gradle << 'EOF'
+          plugins {
+              id 'com.android.application' version '8.2.2' apply false
+          }
+          EOF
+
+          cat > android/gradle.properties << 'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.enableJetifier=true
+          EOF
+
+          cat > android/app/build.gradle << 'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.ldhinvest.app'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.ldhinvest.app"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 38
+                  versionName "3.8"
+              }
+              buildTypes {
+                  debug {
+                      debuggable false
+                      minifyEnabled false
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          dependencies {
+          }
+          EOF
+
+          cat > android/app/src/main/res/drawable/ic_launcher.xml << 'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path android:fillColor="#0E2A47" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#F26D21" android:pathData="M18,74 L38,54 L52,66 L86,30 L90,34 L52,74 L38,62 L22,78 Z" />
+              <path android:fillColor="#FFFFFF" android:pathData="M72,30 L90,30 L90,48 L84,48 L84,36 L72,36 Z" />
+          </vector>
+          EOF
+
+          cat > android/app/src/main/AndroidManifest.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <application
+                  android:label="LDH투자"
+                  android:icon="@drawable/ic_launcher"
+                  android:usesCleartextTraffic="true"
+                  android:hardwareAccelerated="true"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > android/app/src/main/java/com/ldhinvest/app/MainActivity.java << 'EOF'
+          package com.ldhinvest.app;
+
+          import android.annotation.SuppressLint;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.util.Base64;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.Toast;
+
+          import org.json.JSONObject;
+
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.nio.charset.StandardCharsets;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
+
+          public class MainActivity extends Activity {
+              private WebView webView;
+              private final ExecutorService executor = Executors.newFixedThreadPool(12);
+
+              @SuppressLint("SetJavaScriptEnabled")
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  getWindow().setStatusBarColor(Color.parseColor("#0E2A47"));
+
+                  webView = new WebView(this);
+                  WebSettings ws = webView.getSettings();
+                  ws.setJavaScriptEnabled(true);
+                  ws.setDomStorageEnabled(true);
+                  ws.setDatabaseEnabled(true);
+                  ws.setAllowFileAccess(true);
+                  ws.setAllowContentAccess(true);
+                  ws.setCacheMode(WebSettings.LOAD_DEFAULT);
+                  ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/3.8");
+
+                  webView.setWebViewClient(new WebViewClient());
+                  webView.setWebChromeClient(new WebChromeClient());
+                  webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
+
+                  setContentView(webView);
+                  webView.loadUrl("file:///android_asset/index.html");
+              }
+
+              @Override
+              public void onBackPressed() {
+                  webView.evaluateJavascript(
+                      "(function(){return window.handleAndroidBack ? window.handleAndroidBack() : false;})()",
+                      value -> {
+                          if ("true".equals(value)) return;
+                          if (webView.canGoBack()) {
+                              webView.goBack();
+                          } else {
+                              MainActivity.super.onBackPressed();
+                          }
+                      }
+                  );
+              }
+
+              @Override
+              protected void onDestroy() {
+                  executor.shutdownNow();
+                  super.onDestroy();
+              }
+
+              private class AndroidBridge {
+                  @JavascriptInterface
+                  public void fetchUrl(final String reqId, final String urlStr) {
+                      executor.execute(() -> {
+                          boolean ok = false;
+                          String body = "";
+                          HttpURLConnection conn = null;
+                          try {
+                              URL url = new URL(urlStr);
+                              conn = (HttpURLConnection) url.openConnection();
+                              conn.setRequestMethod("GET");
+                              conn.setConnectTimeout(12000);
+                              conn.setReadTimeout(14000);
+                              conn.setRequestProperty("User-Agent",
+                                  "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
+                              conn.setRequestProperty("Referer", "https://m.stock.naver.com/");
+                              conn.setRequestProperty("Accept", "application/json,text/html,*/*");
+                              int code = conn.getResponseCode();
+                              InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+                              if (is != null) {
+                                  ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                                  byte[] buf = new byte[8192];
+                                  int len;
+                                  while ((len = is.read(buf)) != -1) {
+                                      bos.write(buf, 0, len);
+                                  }
+                                  String charset = "UTF-8";
+                                  String ct = conn.getContentType();
+                                  if (ct != null && ct.toLowerCase().contains("euc-kr")) {
+                                      charset = "EUC-KR";
+                                  }
+                                  body = new String(bos.toByteArray(), charset);
+                                  is.close();
+                              }
+                              ok = (code >= 200 && code < 300);
+                          } catch (Exception e) {
+                              body = e.getMessage() != null ? e.getMessage() : "Network error";
+                              ok = false;
+                          } finally {
+                              if (conn != null) conn.disconnect();
+                          }
+
+                          final boolean finalOk = ok;
+                          final String b64 = Base64.encodeToString(
+                              body.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                          final String jsReqId = JSONObject.quote(reqId);
+                          final String jsB64 = JSONObject.quote(b64);
+                          runOnUiThread(() -> {
+                              if (webView != null) {
+                                  webView.evaluateJavascript(
+                                      "window.__onNativeHttp && window.__onNativeHttp(" + jsReqId + "," + finalOk + "," + jsB64 + ");",
+                                      null
+                                  );
+                              }
+                          });
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void openExternalUrl(final String urlStr) {
+                      runOnUiThread(() -> {
+                          try {
+                              Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(urlStr));
+                              startActivity(intent);
+                          } catch (Exception ignored) {}
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void showToast(final String msg) {
+                      runOnUiThread(() -> Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show());
+                  }
+              }
+          }
+          EOF
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+
+      - name: Build Android APK
+        working-directory: android
+        run: |
+          gradle assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../LDH-Invest.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LDH-Invest-APK
+          path: LDH-Invest.apk
+
+      - name: Publish Release with direct APK download link
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "LDH투자 Android APK (최신 v3.8)"
+          body: |
+            ## LDH투자 안드로이드 설치 파일 (APK)
+            - 아래 **`LDH-Invest.apk`** 파일을 눌러 바로 다운로드 후 설치하세요.
+            - 설치 시 "출처를 알 수 없는 앱 허용"이 뜨면 허용 후 설치하시면 됩니다.
+            - 네이버 금융 실시간 시세·수급·뉴스·차트·세력 매집 스캐너가 앱 내장 **AndroidBridge**로 정상 작동합니다.
+          files: LDH-Invest.apk
+          prerelease: false
+          make_latest: true
