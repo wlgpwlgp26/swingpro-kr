@@ -1733,6 +1733,123 @@
     document.getElementById("btnQuickRadar").addEventListener("click", startQuickRadar);
   }
 
+  // 🌆 종가베팅 (15:00~15:20) 전용 원클릭 스캐너
+  async function startClosingBetScan() {
+    if (state.scanning) return;
+    window.SwingEngine.clearCache();
+    state.scanning = true;
+    state.cancelled = false;
+    document.getElementById("btnScan").disabled = true;
+    const qBtn = document.getElementById("btnQuickRadar");
+    const cbBtn = document.getElementById("btnClosingBet");
+    if (qBtn) qBtn.disabled = true;
+    if (cbBtn) cbBtn.disabled = true;
+    document.getElementById("btnStop").style.display = "inline-block";
+
+    try {
+      setProgress(8, "🌆 종가베팅: 상승·거래량·주도섹터 후보 수집 중...");
+      if (!state.sectorData.industries.length && !state.sectorData.themes.length) {
+        try { state.sectorData = await window.SwingEngine.fetchLeadingSectors(); renderSectors(); } catch (_) {}
+      }
+      const { extraStocks } = await buildLeadingSectorMap();
+      const univ = await window.SwingEngine.fetchStockUniverse({
+        markets: ["KOSPI", "KOSDAQ"],
+        topPerMarket: 60,
+        minMarketCapEok: 300,
+        minTradingValueEok: 50,
+        excludePreferred: true,
+        extraStocks
+      });
+      // 당일 +2.5% 이상 ~ +21% 이하 양봉 강세 후보 우선 80종목 고속 스캔
+      const candidates = univ.filter((m) => m.changeRate >= 2.5 && m.changeRate <= 21).slice(0, 80);
+      const poolList = candidates.length >= 15 ? candidates : univ.slice(0, 80);
+      const metaMap = new Map(poolList.map((m) => [m.code, m]));
+
+      const ohlcvMap = await window.SwingEngine.runPool(
+        poolList.map((m) => m.code), 10,
+        async (code) => {
+          const r = await window.SwingEngine.fetchOhlcv(code, 220);
+          return r && r.length >= 25 ? r : null;
+        },
+        (done, total) => setProgress(12 + Math.round((done / total) * 58), `🌆 종가베팅 차트 분석 (${done}/${total})`),
+        () => state.cancelled
+      );
+      if (state.cancelled) { setProgress(0, "중지됨"); return; }
+
+      const rsMap = window.SwingEngine.computeUniverseRsRatings(ohlcvMap);
+      const hits = [];
+      for (const [code, rows] of ohlcvMap.entries()) {
+        const item = window.SwingEngine.analyzeStock(metaMap.get(code), rows, rsMap.get(code) || 50, null, null, {
+          leadingSector: state.leadingSectorMap.get(code) || null
+        });
+        const cb = window.SwingEngine.evaluateClosingBet(item);
+        if (cb) {
+          item.closingBet = cb;
+          item.badges = [`🌆 종가 ${cb.cbScore}점`, ...cb.tags.slice(0, 2), ...(item.badges || [])].slice(0, 6);
+          hits.push(item);
+        }
+      }
+      hits.sort((a, b) => (b.closingBet.cbScore - a.closingBet.cbScore) || (b.totalScore - a.totalScore));
+
+      // 상위 20개 종목 수급 보강 (찐쌍끌이 여부 확인)
+      const top20 = hits.slice(0, 20).map((x) => x.meta.code);
+      const enrichMap = await window.SwingEngine.runPool(
+        top20, 8,
+        async (code) => {
+          const [sup, fnd] = await Promise.all([
+            window.SwingEngine.fetchSupplyDemand(code),
+            window.SwingEngine.fetchFundamentals(code)
+          ]);
+          return { sup, fnd };
+        },
+        (done, total) => setProgress(74 + Math.round((done / total) * 24), `🌆 종가베팅 수급 확인 (${done}/${total})`),
+        () => state.cancelled
+      );
+
+      const finalResults = hits.map((item) => {
+        const extra = enrichMap.get(item.meta.code);
+        if (!extra) return item;
+        const upgraded = window.SwingEngine.analyzeStock(item.meta, item.rows, rsMap.get(item.meta.code) || 50, extra.sup, extra.fnd, {
+          leadingSector: state.leadingSectorMap.get(item.meta.code) || null
+        });
+        const cb = window.SwingEngine.evaluateClosingBet(upgraded) || item.closingBet;
+        upgraded.closingBet = cb;
+        upgraded.badges = [`🌆 종가 ${cb.cbScore}점`, ...cb.tags.slice(0, 2), ...(upgraded.badges || [])].slice(0, 6);
+        return upgraded;
+      });
+      finalResults.sort((a, b) => (b.closingBet.cbScore - a.closingBet.cbScore) || (b.totalScore - a.totalScore));
+
+      state.allResults = finalResults;
+      state.byCode = new Map(finalResults.map((x) => [x.meta.code, x]));
+      resetAllFilterInputs();
+      if (document.getElementById("chkEliteOnly")) document.getElementById("chkEliteOnly").checked = false;
+      document.querySelectorAll(".preset-pill").forEach((p) => p.classList.toggle("active", p.dataset.preset === "ALL"));
+      saveScanSnapshot(finalResults);
+      applyFilters();
+
+      const mult = finalResults.length && finalResults[0].ind ? (finalResults[0].ind.intradayVolMult || 1) : 1;
+      const multTxt = mult > 1.05 ? ` · 장중 거래량 ${mult.toFixed(1)}배 보정` : "";
+      setProgress(100, `🌆 종가베팅 완료! ${finalResults.length}종목 포착${multTxt}`);
+      if (finalResults.length) {
+        switchTab("list");
+      } else {
+        alert("현재 강한 고가 마감(종가강도 70%+) + 거래량 폭발 조건에 맞는 종가베팅 후보가 없습니다.");
+      }
+    } catch (e) {
+      alert("종가베팅 스캔 오류: " + e.message);
+      setProgress(0, "오류 발생");
+    } finally {
+      state.scanning = false;
+      document.getElementById("btnScan").disabled = false;
+      if (qBtn) qBtn.disabled = false;
+      if (cbBtn) cbBtn.disabled = false;
+      document.getElementById("btnStop").style.display = "none";
+    }
+  }
+  if (document.getElementById("btnClosingBet")) {
+    document.getElementById("btnClosingBet").addEventListener("click", startClosingBetScan);
+  }
+
   // ------------------------------------------------------------------
   // 🕵️ 전종목 작전주 · 세력 매집 차트 스캐너 (거래대금·시총 완전 무시)
   // ------------------------------------------------------------------
@@ -1759,13 +1876,14 @@
     const q = ((document.getElementById("inpWhaleSearch") && document.getElementById("inpWhaleSearch").value) || "").trim().toLowerCase();
 
     let list = all.filter((x) => {
-      if (flt === "READY" && x.phase !== "READY") return false;
+      if (flt === "LAUNCH" && !x.isLaunchToday && x.phase !== "LAUNCH") return false;
+      if (flt === "READY" && x.phase !== "READY" && x.phase !== "LAUNCH") return false;
       if (flt === "BAR2" && x.accumBarCount < 2) return false;
       if (flt === "NEAR_AVG" && Math.abs(x.gapFromAvgPct) > 5.0) return false;
       if (q && !x.name.toLowerCase().includes(q) && !x.code.toLowerCase().includes(q)) return false;
       return true;
     });
-    list.sort((a, b) => b.accumScore - a.accumScore || b.accumBarCount - a.accumBarCount);
+    list.sort((a, b) => (b.isLaunchToday ? 1 : 0) - (a.isLaunchToday ? 1 : 0) || b.accumScore - a.accumScore || b.accumBarCount - a.accumBarCount);
 
     if (lbl) lbl.textContent = `포착 ${list.length}종목 (전체 ${all.length}건)`;
     if (!list.length) {

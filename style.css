@@ -1553,6 +1553,10 @@ body.dark .btn-primary {
   padding: 2px 7px;
   border-radius: 6px;
 }
+.whale-phase.LAUNCH {
+  background: linear-gradient(135deg, #DC2626 0%, #EA580C 100%);
+  color: #FFFFFF;
+}
 .whale-phase.READY {
   background: #FEE2E2;
   color: #B91C1C;

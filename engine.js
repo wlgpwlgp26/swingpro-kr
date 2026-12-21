@@ -520,6 +520,30 @@
       phaseLabel = "🧲 세력 매집중";
     }
 
+    // 🚀 오늘 발사 시작 탐지 (장중 시간 보정 예상 거래량 반영)
+    const volMult = getIntradayVolumeMultiplier(last.date);
+    const todayVolEff = (last.volume || 0) * volMult;
+    const todayVolRatio = vol20 > 0 ? Math.round((todayVolEff / vol20) * 100) / 100 : 1;
+    const prevClose = rows[n - 2] ? rows[n - 2].close : close;
+    const todayRetPct = prevClose > 0 ? ((close / prevClose) - 1) * 100 : 0;
+    const todayDcr = last.high > last.low ? (close - last.low) / (last.high - last.low) : 0.5;
+    let prevBoxHigh20 = 0;
+    for (let i = Math.max(0, n - 21); i < n - 1; i++) {
+      if (rows[i].high > prevBoxHigh20) prevBoxHigh20 = rows[i].high;
+    }
+    const brokeBox = close >= boxHigh40 * 0.985 || close >= prevBoxHigh20 * 0.995;
+    const broke224 = ma224 > 0 && prevClose < ma224 && close >= ma224;
+    const isLaunchToday = close > last.open && todayRetPct >= 3.2 && todayRetPct <= 22
+      && todayVolRatio >= 1.8 && todayDcr >= 0.58 && (brokeBox || broke224 || todayRetPct >= 5.0);
+    const launchReason = isLaunchToday
+      ? (broke224 ? "224일선 돌파 시동" : brokeBox ? "박스 상단 돌파" : `거래량 ${todayVolRatio.toFixed(1)}배 시동`)
+      : "";
+    if (isLaunchToday) {
+      phase = "LAUNCH";
+      phaseLabel = "🚀 오늘 발사!";
+      signals.unshift(launchReason);
+    }
+
     return {
       code: meta.code,
       name: meta.name,
@@ -531,6 +555,9 @@
       accumScore: finalScore,
       phase,
       phaseLabel,
+      isLaunchToday,
+      launchReason,
+      todayVolRatio,
       accumBarCount,
       maxVolRatio: Math.round(maxVolRatio * 10) / 10,
       boxRange: Math.round(tightBox),
@@ -1078,6 +1105,26 @@
     return out;
   }
 
+  // ⏱️ 장중 시간 보정 예상 거래량 배수 (KST 09:00~15:30 정규장 경과 시간 기준)
+  function getIntradayVolumeMultiplier(lastDateStr) {
+    if (!lastDateStr) return 1.0;
+    const now = new Date();
+    const kstMs = now.getTime() + (now.getTimezoneOffset() * 60000) + (9 * 3600000);
+    const kst = new Date(kstMs);
+    const dow = kst.getDay();
+    if (dow === 0 || dow === 6) return 1.0; // 주말
+    const ymd = `${kst.getFullYear()}-${String(kst.getMonth() + 1).padStart(2, "0")}-${String(kst.getDate()).padStart(2, "0")}`;
+    const normDate = String(lastDateStr).slice(0, 10);
+    if (normDate !== ymd) return 1.0; // 과거 장마감 데이터
+    const mins = kst.getHours() * 60 + kst.getMinutes();
+    const openMins = 9 * 60;       // 09:00
+    const closeMins = 15 * 60 + 30; // 15:30 (390분)
+    if (mins < openMins || mins >= closeMins) return 1.0;
+    const elapsed = Math.max(15, mins - openMins); // 장초반 15분 미만 폭주 방지
+    const rawMult = 390 / elapsed;
+    return Math.round(Math.max(1.0, Math.min(8.0, rawMult)) * 100) / 100;
+  }
+
   function computeIndicators(rows) {
     const n = rows.length;
     const close = rows.map((r) => r.close);
@@ -1189,7 +1236,10 @@
     const drPct = rows.map((r) => (r.low > 0 ? ((r.high - r.low) / r.low) * 100 : 0));
     ind.atr14 = atr;
     ind.adr20 = sma(drPct, 20);
-    ind.volRatio20 = vol.map((v, i) => (ind.volMa20[i] > 0 ? v / ind.volMa20[i] : 1));
+    const intradayMult = n > 0 ? getIntradayVolumeMultiplier(rows[n - 1].date) : 1.0;
+    ind.intradayVolMult = intradayMult;
+    ind.rawVolRatio20 = vol.map((v, i) => (ind.volMa20[i] > 0 ? v / ind.volMa20[i] : 1));
+    ind.volRatio20 = ind.rawVolRatio20.map((vr, i) => (i === n - 1 && intradayMult > 1 ? vr * intradayMult : vr));
     ind.high52w = rollingMax(high, Math.min(252, n));
     ind.low52w = rollingMin(low, Math.min(252, n));
 
@@ -3914,8 +3964,57 @@
     };
   }
 
+  /**
+   * 🌆 종가베팅 (15:00~15:20) 전용 적합도 평가
+   * - 강한 고가 마감(종가강도 DCR 72%+, 80%+ 최상) + 양봉 + 적정 상승(+3.5~19%) + 예상 거래량 1.6배+ + 20일선 상회
+   */
+  function evaluateClosingBet(item) {
+    if (!item || !item.rows || item.rows.length < 22) return null;
+    const n = item.rows.length;
+    const last = item.rows[n - 1];
+    const prev = item.rows[n - 2];
+    const close = last.close;
+    if (close <= last.open || !prev || prev.close <= 0) return null;
+    const chg = ((close / prev.close) - 1) * 100;
+    if (chg < 3.0 || chg > 20.5) return null;
+
+    const dcr = item.dcr ?? (last.high > last.low ? (close - last.low) / (last.high - last.low) : 0.5);
+    if (dcr < 0.70) return null;
+
+    const vr = item.volRatio20 || 1;
+    if (vr < 1.45) return null;
+
+    const ma20 = item.ind && item.ind.ma20 ? item.ind.ma20[n - 1] : close;
+    if (ma20 && close < ma20 * 0.995) return null;
+
+    let score = 40;
+    const tags = [];
+    if (dcr >= 0.88) { score += 24; tags.push(`고가마감(${Math.round(dcr * 100)}%)`); }
+    else if (dcr >= 0.80) { score += 18; tags.push(`종가강도 ${Math.round(dcr * 100)}%`); }
+    else { score += 10; tags.push(`윗꼬리 적음(${Math.round(dcr * 100)}%)`); }
+
+    if (vr >= 3.0) { score += 18; tags.push(`거래량 ${vr.toFixed(1)}배 폭증`); }
+    else if (vr >= 2.0) { score += 13; tags.push(`거래량 ${vr.toFixed(1)}배`); }
+    else { score += 7; }
+
+    if (item.isBreakout || item.isIgnitionBar) { score += 10; tags.push("20일 돌파·시동"); }
+    if (item.leadingSector) { score += 8; tags.push("주도섹터"); }
+    if (item.isRealDoubleBuy) { score += 8; tags.push("찐쌍끌이"); }
+    if (chg >= 5 && chg <= 14) score += 5;
+
+    return {
+      cbScore: Math.min(100, Math.round(score)),
+      dcrPct: Math.round(dcr * 100),
+      volRatio: Math.round(vr * 10) / 10,
+      chgPct: Math.round(chg * 10) / 10,
+      tags: tags.slice(0, 4)
+    };
+  }
+
   window.SwingEngine = {
     clearCache,
+    getIntradayVolumeMultiplier,
+    evaluateClosingBet,
     fetchStockUniverse,
     fetchAllKrxStocks,
     analyzeWhaleAccumulation,
