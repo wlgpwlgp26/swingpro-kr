@@ -3730,14 +3730,22 @@
       const p0 = rows[k - 1].close, p1 = rows[k].close;
       if (p0 > 0 && p1 > 0) rets.push(Math.log(p1 / p0));
     }
-    let mu = 0, varSum = 0;
+    let mu = 0, varSum = 0, ewmaVar = 0;
     if (rets.length >= 20) {
       mu = rets.reduce((s, v) => s + v, 0) / rets.length;
       varSum = rets.reduce((s, v) => s + (v - mu) ** 2, 0) / rets.length;
+      // 📉 최근 가중 변동성(EWMA, λ=0.94): 막 깨어나는 돌파주·잠잠한 횡보주 변동성을 실시간 반영
+      const lambda = 0.94;
+      ewmaVar = varSum;
+      for (let idx = 0; idx < rets.length; idx++) {
+        const d = rets[idx] - mu;
+        ewmaVar = lambda * ewmaVar + (1 - lambda) * (d * d);
+      }
     }
+    const blendedVar = ewmaVar > 0 ? (ewmaVar * 0.75 + varSum * 0.25) : (varSum || 0.0004);
     // 극단적 추세 과대투영 방지: 드리프트와 변동성 안전 클램프
     mu = Math.max(-0.0025, Math.min(0.0025, mu));
-    const sigma = Math.max(0.008, Math.min(0.065, Math.sqrt(varSum || 0.0004)));
+    const sigma = Math.max(0.008, Math.min(0.065, Math.sqrt(blendedVar || 0.0004)));
     const SIMS = 1000;
     const mcFinals = new Array(SIMS);
     let mcUp = 0;
@@ -4043,10 +4051,67 @@
     const confidence = (bullHits >= 3 || bearHits >= 3) ? "높음" : (bullHits >= 1 && bearHits >= 1) ? "낮음(엇갈림)" : "보통";
     const crossVal = { axes, bullHits, bearHits, totalAdj, confidence };
 
-    // 기존 지표 기반 확률(70%) + 퀀트 예측(30%) + 4축 교차검증 보정
+    // 📰 종목 뉴스 호재 · 악재 감성 분석 (제목·요약 키워드)
+    const analyzeNewsSentiment = (newsList) => {
+      if (!Array.isArray(newsList) || !newsList.length) {
+        return { adj: 0, label: "중립/미조회", tone: "NEUTRAL", bullKws: [], bearKws: [] };
+      }
+      const BULL_KW = ["수주", "공급계약", "흑자전환", "사상최대", "최대실적", "자사주", "소각", "배당확대", "신고가", "FDA", "임상성공", "허가", "승인", "인수", "호실적", "목표가 상향"];
+      const BEAR_KW = ["유상증자", "유증", "전환사채", "CB", "BW", "감자", "관리종목", "상장폐지", "횡령", "배임", "영업적자", "적자전환", "어닝쇼크", "리콜", "소송", "압수수색", "거래정지", "불성실", "오버행", "목표가 하향"];
+      const bullHits = new Set(), bearHits = new Set();
+      for (const item of newsList) {
+        const hay = `${item.title || ""} ${item.summary || ""}`;
+        for (const kw of BULL_KW) if (hay.includes(kw)) bullHits.add(kw);
+        for (const kw of BEAR_KW) if (hay.includes(kw)) bearHits.add(kw);
+      }
+      const bCnt = Math.min(3, bullHits.size);
+      const rCnt = Math.min(4, bearHits.size);
+      const rawAdj = Math.round((bCnt * 2.0) - (rCnt * 2.5));
+      const adj = Math.max(-8, Math.min(5, rawAdj));
+      const tone = adj >= 2 ? "BULL" : adj <= -2 ? "BEAR" : "NEUTRAL";
+      const label = adj >= 2 ? "호재 우위" : adj <= -2 ? "악재 주의" : "중립";
+      return { adj, label, tone, bullKws: [...bullHits].slice(0, 3), bearKws: [...bearHits].slice(0, 3) };
+    };
+
+    // 🧪 예측 모델 자가 적중률 채점 (과거 120봉 워크포워드 10일 방향성 검증)
+    const calcSelfAccuracy = () => {
+      if (n < 75) return null;
+      const startK = Math.max(25, n - 140);
+      const endK = n - 11;
+      let total = 0, hits = 0;
+      for (let k = startK; k <= endK; k += 5) {
+        const m20k = ind.ma20 && ind.ma20[k];
+        const m60k = ind.ma60 && ind.ma60[k];
+        const rsik = (ind.rsi14 && ind.rsi14[k]) ?? 50;
+        const m20Prev = ind.ma20 && ind.ma20[k - 5];
+        if (!m20k || !m20Prev) continue;
+        let sc = 50;
+        if (rows[k].close >= m20k) sc += 6; else sc -= 6;
+        if (m20k >= m20Prev) sc += 4; else sc -= 4;
+        if (m60k) sc += (rows[k].close >= m60k ? 3 : -3);
+        if (rsik >= 75) sc -= 6;
+        else if (rsik <= 32) sc += 5;
+        if (sc >= 54 || sc <= 46) {
+          const predUp = sc >= 54;
+          const actualUp = rows[k + 10].close > rows[k].close;
+          total++;
+          if (predUp === actualUp) hits++;
+        }
+      }
+      if (total < 6) return null;
+      const accuracyPct = Math.round((hits / total) * 100);
+      const label = accuracyPct >= 65 ? "신뢰 높음" : accuracyPct >= 50 ? "보통" : "예측 어려움(주의)";
+      return { total, hits, accuracyPct, label };
+    };
+
+    const newsSent = analyzeNewsSentiment(analysis._newsList);
+    const selfAcc = calcSelfAccuracy();
+
+    // 기존 지표 기반 확률(70%) + 퀀트 예측(30%) + 4축 교차검증 보정 + 뉴스 감성 보정
+    const totalAdjAll = totalAdj + newsSent.adj;
     const blendProb = (base, q) => {
       const b = q ? (base * 0.7 + q.upProb * 0.3) : base;
-      return Math.max(15, Math.min(85, Math.round(b + totalAdj)));
+      return Math.max(15, Math.min(85, Math.round(b + totalAdjAll)));
     };
     const sUpFinal = blendProb(sUp, q5);
     const mUpFinal = blendProb(mUp, q15);
@@ -4067,6 +4132,8 @@
         hist: h5,
         quant: q5,
         crossVal,
+        newsSent,
+        selfAcc,
         pivotText: `5일선(${Math.round(ma5).toLocaleString()}원) 종가 유지 시 단기 상승 유효 · 이탈 시 눌림 전환`,
         reasons: sReasons.slice(0, 3)
       },
@@ -4080,6 +4147,8 @@
         hist: h20,
         quant: q15,
         crossVal,
+        newsSent,
+        selfAcc,
         pivotText: `20일선(${Math.round(ma20).toLocaleString()}원) 지지 시 중기 강세 유지 · 이탈 시 60일선(${Math.round(ma60).toLocaleString()}원)까지 조정 유의`,
         reasons: mReasons.slice(0, 3)
       },
@@ -4093,10 +4162,14 @@
         hist: h40,
         quant: q40,
         crossVal,
+        newsSent,
+        selfAcc,
         pivotText: `60일선(${Math.round(ma60).toLocaleString()}원)·224일선(${Math.round(ma224).toLocaleString()}원) 위 안착 시 장기 추세 유효`,
         reasons: lReasons.slice(0, 3)
       },
       crossVal,
+      newsSent,
+      selfAcc,
       futurePath: {
         bull: fpBull,
         base: fpBase,
