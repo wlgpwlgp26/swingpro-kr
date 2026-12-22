@@ -9,6 +9,7 @@
 (function () {
   const LS_KEYS = {
     WATCH: "jib_watchlist_v1",
+    WATCH_FOLDERS: "jib_watch_folders_v1",
     HOLD: "jib_holdings_v1",
     JOURNAL: "jib_journal_v1",
     SCAN: "jib_last_scan_v1",
@@ -52,7 +53,9 @@
     currentSecTab: "industry",
     currentNewsCat: "mainnews",
     btMode: "TRAIL",
-    watchlist: lsLoad(LS_KEYS.WATCH, []),  // [{ code, name, market, lastPrice, changeRate, grade, score, strategyType }]
+    watchlist: lsLoad(LS_KEYS.WATCH, []),  // [{ code, name, market, lastPrice, changeRate, grade, score, strategyType, folder }]
+    watchFolders: lsLoad(LS_KEYS.WATCH_FOLDERS, ["기본", "매집·주도주", "단기·종가"]),
+    activeWatchFolder: "ALL",
     holdings: lsLoad(LS_KEYS.HOLD, []),    // [{ code, name, buyPrice, qty, stopLoss, target1, target2, curPrice }]
     journal: lsLoad(LS_KEYS.JOURNAL, []),  // [{ code, name, buyPrice, sellPrice, qty, pnl, retPct, closedAt }]
     lastWatchSyncMs: 0,
@@ -744,13 +747,20 @@
       const defAlert = (analysisOrMeta.vcpPivot && analysisOrMeta.vcpPivot > (m.closePrice || 0))
         ? Math.round(analysisOrMeta.vcpPivot)
         : (analysisOrMeta.priceAction && analysisOrMeta.priceAction.resist1 > (m.closePrice || 0) ? analysisOrMeta.priceAction.resist1 : 0);
+      const targetFolder = (state.activeWatchFolder && state.activeWatchFolder !== "ALL")
+        ? state.activeWatchFolder
+        : ((state.watchFolders && state.watchFolders[0]) || "기본");
       state.watchlist.unshift({
         code: m.code, name: m.name, market: m.market || "KOSPI",
         lastPrice: m.closePrice || 0, changeRate: m.changeRate || 0,
         grade: analysisOrMeta.grade || "-", score: analysisOrMeta.totalScore || 0,
         strategyType: analysisOrMeta.strategyType || "관심",
-        alertPrice: defAlert
+        alertPrice: defAlert,
+        folder: targetFolder
       });
+      if (window.AndroidBridge && window.AndroidBridge.showToast) {
+        window.AndroidBridge.showToast(`${m.name} → [${targetFolder}] 폴더에 저장됨`);
+      }
     }
     lsSave(LS_KEYS.WATCH, state.watchlist);
     updateDetailStarBtn();
@@ -1153,14 +1163,57 @@
       });
     }
 
-    // 2) 관심종목
-    document.getElementById("watchCountLbl").textContent = `${state.watchlist.length}종목`;
+    // 2) 관심종목 (폴더 선택 · 생성 · 삭제 · 이동)
+    if (!Array.isArray(state.watchFolders) || !state.watchFolders.length) {
+      state.watchFolders = ["기본"];
+    }
+    if (state.activeWatchFolder !== "ALL" && !state.watchFolders.includes(state.activeWatchFolder)) {
+      state.activeWatchFolder = "ALL";
+    }
+    const delFolderBtn = document.getElementById("btnDelWatchFolder");
+    if (delFolderBtn) {
+      delFolderBtn.style.display = (state.activeWatchFolder !== "ALL" && state.activeWatchFolder !== "기본") ? "inline-block" : "none";
+    }
+    const fBar = document.getElementById("watchFolderBar");
+    if (fBar) {
+      const counts = new Map();
+      for (const w of state.watchlist) {
+        const fn = (w.folder && state.watchFolders.includes(w.folder)) ? w.folder : "기본";
+        counts.set(fn, (counts.get(fn) || 0) + 1);
+      }
+      fBar.innerHTML =
+        `<button class="preset-pill ${state.activeWatchFolder === "ALL" ? "active" : ""}" data-wfolder="ALL">전체(${state.watchlist.length})</button>` +
+        state.watchFolders.map((fn) =>
+          `<button class="preset-pill ${state.activeWatchFolder === fn ? "active" : ""}" data-wfolder="${fn}">${fn}(${counts.get(fn) || 0})</button>`
+        ).join("");
+      fBar.querySelectorAll("[data-wfolder]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.activeWatchFolder = btn.dataset.wfolder;
+          renderWatchAndHoldings();
+        });
+      });
+    }
+
+    const visibleWatch = state.activeWatchFolder === "ALL"
+      ? state.watchlist
+      : state.watchlist.filter((w) => {
+          const fn = (w.folder && state.watchFolders.includes(w.folder)) ? w.folder : "기본";
+          return fn === state.activeWatchFolder;
+        });
+
+    document.getElementById("watchCountLbl").textContent = `${visibleWatch.length}종목`;
     const wBox = document.getElementById("watchlistContainer");
     if (!state.watchlist.length) {
       wBox.innerHTML = `<div class="empty-box" style="padding:20px 10px;">추천 리스트나 종목 상세에서 <b>☆ 별표</b>를 누르면 이곳에 영구 저장됩니다.</div>`;
+    } else if (!visibleWatch.length) {
+      wBox.innerHTML = `<div class="empty-box" style="padding:18px 10px;"><b>[${state.activeWatchFolder}]</b> 폴더에 담긴 관심종목이 없습니다.<br><span style="font-size:11px; color:#64748B;">다른 폴더의 종목에서 폴더 드롭다운으로 옮길 수 있습니다.</span></div>`;
     } else {
-      wBox.innerHTML = state.watchlist.map((w) => {
+      wBox.innerHTML = visibleWatch.map((w) => {
         const cls = w.changeRate >= 0 ? "up" : "down";
+        const curFolder = (w.folder && state.watchFolders.includes(w.folder)) ? w.folder : "기본";
+        const folderOpts = state.watchFolders.map((fn) =>
+          `<option value="${fn}" ${fn === curFolder ? "selected" : ""}>📁 ${fn}</option>`
+        ).join("");
         const hitAlert = w.alertPrice > 0 && w.lastPrice >= w.alertPrice;
         const nearAlert = w.alertPrice > 0 && !hitAlert && w.lastPrice >= w.alertPrice * 0.985;
         const alertTag = hitAlert
@@ -1185,12 +1238,27 @@
                 <div class="idx-chg ${cls}">${w.changeRate >= 0 ? "+" : ""}${Number(w.changeRate).toFixed(2)}%</div>
               </div>
             </div>
-            <div class="row" style="justify-content:space-between; align-items:center;">
+            <div class="row" style="justify-content:space-between; align-items:center; gap:5px; flex-wrap:wrap;">
               <div>${alertTag}</div>
-              <button class="btn btn-sm" data-setalert="${w.code}" style="padding:2px 8px; font-size:10.5px;">🎯 감시가 ${w.alertPrice > 0 ? "수정" : "설정"}</button>
+              <div class="row" style="gap:4px;">
+                <select data-movefolder="${w.code}" style="padding:2px 5px; font-size:10.5px; border-radius:6px; border:1px solid #CBD5E1; background:#F8FAFC; color:#334155; font-weight:700;">${folderOpts}</select>
+                <button class="btn btn-sm" data-setalert="${w.code}" style="padding:2px 7px; font-size:10.5px;">🎯 ${w.alertPrice > 0 ? "수정" : "감시"}</button>
+              </div>
             </div>
           </div>`;
       }).join("");
+
+      wBox.querySelectorAll("[data-movefolder]").forEach((sel) => {
+        sel.addEventListener("click", (e) => e.stopPropagation());
+        sel.addEventListener("change", (e) => {
+          e.stopPropagation();
+          const w = state.watchlist.find((x) => x.code === sel.dataset.movefolder);
+          if (!w) return;
+          w.folder = sel.value;
+          lsSave(LS_KEYS.WATCH, state.watchlist);
+          renderWatchAndHoldings();
+        });
+      });
 
       wBox.querySelectorAll("[data-setalert]").forEach((btn) => {
         btn.addEventListener("click", (e) => {
@@ -1443,6 +1511,39 @@
   }
 
   document.getElementById("btnRefreshHoldings").addEventListener("click", () => refreshHoldingsPrices(false));
+
+  // 관심종목 폴더 생성 / 삭제
+  if (document.getElementById("btnAddWatchFolder")) {
+    document.getElementById("btnAddWatchFolder").addEventListener("click", () => {
+      const name = (prompt("새 관심종목 폴더 이름을 입력하세요. (예: 반도체, 장기투자)") || "").trim();
+      if (!name) return;
+      if (state.watchFolders.includes(name)) {
+        state.activeWatchFolder = name;
+        renderWatchAndHoldings();
+        return;
+      }
+      state.watchFolders.push(name);
+      lsSave(LS_KEYS.WATCH_FOLDERS, state.watchFolders);
+      state.activeWatchFolder = name;
+      renderWatchAndHoldings();
+    });
+  }
+  if (document.getElementById("btnDelWatchFolder")) {
+    document.getElementById("btnDelWatchFolder").addEventListener("click", () => {
+      const cur = state.activeWatchFolder;
+      if (!cur || cur === "ALL" || cur === "기본") return;
+      if (!confirm(`[${cur}] 폴더를 삭제할까요?\n폴더 안의 종목은 사라지지 않고 [기본] 폴더로 이동합니다.`)) return;
+      state.watchlist.forEach((w) => {
+        if (w.folder === cur) w.folder = "기본";
+      });
+      state.watchFolders = state.watchFolders.filter((fn) => fn !== cur);
+      if (!state.watchFolders.length) state.watchFolders = ["기본"];
+      state.activeWatchFolder = "ALL";
+      lsSave(LS_KEYS.WATCH, state.watchlist);
+      lsSave(LS_KEYS.WATCH_FOLDERS, state.watchFolders);
+      renderWatchAndHoldings();
+    });
+  }
 
   // ------------------------------------------------------------------
   // 개별 종목 즉시 분석 (검색 또는 코드로 바로 열기)

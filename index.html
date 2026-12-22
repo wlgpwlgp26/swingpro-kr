@@ -9,14 +9,14 @@
   <meta property="og:title" content="LDH투자(집사줄게)" />
   <meta property="og:description" content="국내 주식 스윙 · 종가베팅 · 세력 매집 · 쌍바닥 분석 앱" />
   <meta property="og:image" content="https://wlgpwlgp26.github.io/swingpro-kr/og-thumb.png" />
-  <link rel="stylesheet" href="style.css?v=51" />
+  <link rel="stylesheet" href="style.css?v=52" />
 </head>
 <body>
   <!-- LDH투자 MTS 스타일 딥 네이비 상단 헤더 -->
   <header class="app-header">
     <div class="row" style="gap:7px;">
       <span class="kis-brand"><span class="kis-mark">LDH</span>LDH투자</span>
-      <span class="ver-pill">v4.5</span>
+      <span class="ver-pill">v4.6</span>
       <span id="hdrDateText">실시간</span>
     </div>
     <div class="row" style="gap:5px;">
@@ -307,10 +307,15 @@
     </div>
 
     <div class="card">
-      <div class="card-title">
-        <span>⭐ 내 관심종목 (즐겨찾기)</span>
-        <span id="watchCountLbl" style="font-size:11.5px; color:#64748B; font-weight:600;">0종목</span>
+      <div class="card-title" style="margin-bottom:7px;">
+        <span>⭐ 내 관심종목</span>
+        <div class="row" style="gap:4px;">
+          <button class="btn btn-sm" id="btnAddWatchFolder" style="padding:2px 7px; font-size:10.5px;">＋ 폴더</button>
+          <button class="btn btn-sm" id="btnDelWatchFolder" style="padding:2px 7px; font-size:10.5px; color:#B91C1C; display:none;">－ 삭제</button>
+          <span id="watchCountLbl" style="font-size:11px; color:#64748B; font-weight:700;">0종목</span>
+        </div>
       </div>
+      <div class="preset-bar" id="watchFolderBar" style="margin-bottom:8px;"></div>
       <div id="watchlistContainer">
         <div class="empty-box" style="padding:20px 10px;">
           추천 리스트나 종목 상세에서 <b>☆ 별표</b>를 누르면 이곳에 영구 저장됩니다.
@@ -632,9 +637,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=51"></script>
-  <script src="engine.js?v=51"></script>
-  <script src="chart.js?v=51"></script>
-  <script src="app.js?v=51"></script>
+  <script src="guides.js?v=52"></script>
+  <script src="engine.js?v=52"></script>
+  <script src="chart.js?v=52"></script>
+  <script src="app.js?v=52"></script>
 </body>
 </html>
