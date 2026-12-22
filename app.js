@@ -43,6 +43,7 @@
     whaleCancelled: false,
     scanMode: "SWING",
     currentTab: "home",
+    prevTab: "home",
     sectorData: { industries: [], themes: [] },
     leadingSectorMap: new Map(),
     marketRegime: { signal: "YELLOW", label: "선별 대응장", mult: 0.65 },
@@ -152,6 +153,9 @@
       cc.classList.remove("fullscreen");
       document.getElementById("btnFullscreen").textContent = "⛶";
     }
+    if (tab === "detail" && state.currentTab !== "detail") {
+      state.prevTab = state.currentTab || "home";
+    }
     state.currentTab = tab;
     document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
     document.getElementById(`page-${tab}`).classList.add("active");
@@ -182,7 +186,7 @@
       modal.classList.remove("open");
       return true;
     }
-    if (state.currentTab === "detail") { switchTab("list"); return true; }
+    if (state.currentTab === "detail") { switchTab(state.prevTab || "home"); return true; }
     if (state.currentTab !== "home") { switchTab("home"); return true; }
     return false;
   };
@@ -267,7 +271,7 @@
       prefs: state.prefs
     });
     if (window.AndroidBridge && window.AndroidBridge.shareText) {
-      window.AndroidBridge.shareText("집사러가자 데이터 백업", payload);
+      window.AndroidBridge.shareText("LDH투자 데이터 백업", payload);
     } else if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(payload).then(() => alert("백업 JSON이 클립보드에 복사되었습니다! 메모장이나 카톡 나에게 보내기에 보관하세요."));
     } else {
@@ -1247,7 +1251,7 @@
       ? `<div class="sc-meta" style="margin-top:5px;">` +
         top3.map((r) => `<span class="tag tag-strat" data-briefcode="${r.meta.code}" style="cursor:pointer;">🏆 ${r.meta.name} (${r.grade}/${r.totalScore}점)</span>`).join("") +
         `</div>`
-      : `<span style="color:#94A3B8;">아직 스캔 기록 없음 (아래 스캔 또는 5초 퀵 레이더 실행)</span>`;
+      : `<span style="color:#94A3B8;">아직 스캔 기록 없음 (아래 통합 종목 스캐너 실행)</span>`;
 
     body.innerHTML = `
       <div>🚦 <b>시장 대응:</b> <span class="idx-badge ${reg.signal}" style="margin:0;">${reg.label}</span></div>
@@ -1967,6 +1971,11 @@
       const chgStr = `${x.changeRate >= 0 ? "+" : ""}${x.changeRate.toFixed(2)}%`;
       const mcapStr = x.marketCapEok >= 10000 ? `${(x.marketCapEok / 10000).toFixed(1)}조` : `${Math.round(x.marketCapEok).toLocaleString()}억`;
       const tags = (x.signals || []).map((s) => `<span class="tag tag-strat">${s}</span>`).join("");
+      const mineHtml = x.mineCheck
+        ? (x.mineCheck.ok
+            ? `<div style="font-size:10.5px; font-weight:800; color:#15803D; margin-bottom:4px;">✅ 재무·뉴스 안전</div>`
+            : `<div style="font-size:10.5px; font-weight:800; color:#B91C1C; margin-bottom:4px;">🚨 지뢰주의: ${x.mineCheck.risks.join(" · ")}</div>`)
+        : "";
       return `
         <div class="whale-item" data-wcode="${x.code}">
           <div class="whale-item-top">
@@ -1977,6 +1986,7 @@
             </div>
             <span style="font-size:12px; font-weight:900; color:#1D4ED8; white-space:nowrap;">${x.accumScore}점</span>
           </div>
+          ${mineHtml}
           <div class="row" style="justify-content:space-between; font-size:11.5px; margin-bottom:4px;">
             <span><b>${x.closePrice.toLocaleString()}원</b> <span class="${chgCls}" style="font-weight:700;">${chgStr}</span></span>
             <span style="color:#475569; font-size:11px;">시총 ${mcapStr} · 바닥比 +${x.riseFromBottomPct}%</span>
@@ -2032,6 +2042,11 @@
       const mcapStr = x.marketCapEok >= 10000 ? `${(x.marketCapEok / 10000).toFixed(1)}조` : `${Math.round(x.marketCapEok).toLocaleString()}억`;
       const tvalStr = x.tradingValueEok >= 1 ? `${x.tradingValueEok.toFixed(1)}억` : `${Math.round(x.tradingValueEok * 100)}백만`;
       const tags = (x.signals || []).map((s) => `<span class="tag tag-strat">${s}</span>`).join("");
+      const mineHtml = x.mineCheck
+        ? (x.mineCheck.ok
+            ? `<div style="font-size:10.5px; font-weight:800; color:#15803D; margin-bottom:4px;">✅ 재무·뉴스 안전</div>`
+            : `<div style="font-size:10.5px; font-weight:800; color:#B91C1C; margin-bottom:4px;">🚨 지뢰주의: ${x.mineCheck.risks.join(" · ")}</div>`)
+        : "";
       return `
         <div class="whale-item" data-wcode="${x.code}">
           <div class="whale-item-top">
@@ -2042,6 +2057,7 @@
             </div>
             <span style="font-size:12px; font-weight:900; color:#6D28D9; white-space:nowrap;">${x.accumScore}점</span>
           </div>
+          ${mineHtml}
           <div class="row" style="justify-content:space-between; font-size:11.5px; margin-bottom:4px;">
             <span><b>${x.closePrice.toLocaleString()}원</b> <span class="${chgCls}" style="font-weight:700;">${chgStr}</span></span>
             <span style="color:#475569; font-size:11px;">시총 ${mcapStr} · 대금 ${tvalStr}</span>
@@ -2241,6 +2257,47 @@
   }
   if (document.getElementById("inpWhaleSearch")) {
     document.getElementById("inpWhaleSearch").addEventListener("input", renderInlineScanResults);
+  }
+
+  // 🚨 포착 종목(세력매집/쌍바닥) 1초 지뢰 · 오버행(적자/유증/CB 등) 일괄 검증
+  if (document.getElementById("btnVerifyWhaleMines")) {
+    document.getElementById("btnVerifyWhaleMines").addEventListener("click", async () => {
+      const btn = document.getElementById("btnVerifyWhaleMines");
+      const list = state.scanMode === "DOUBLE_BOTTOM" ? (state.dbResults || []) : (state.whaleResults || []);
+      if (!list.length) return;
+      btn.disabled = true;
+      btn.textContent = "검증중...";
+      const MINE_KW = ["유상증자", "유증", "전환사채", "CB", "BW", "감자", "관리종목", "상장폐지", "횡령", "배임", "영업적자", "적자전환", "거래정지", "불성실", "오버행", "어닝쇼크"];
+      try {
+        const targets = list.slice(0, 15);
+        await window.SwingEngine.runPool(targets, 6, async (item) => {
+          const risks = [];
+          try {
+            const [fnd, news] = await Promise.all([
+              window.SwingEngine.fetchFundamentals(item.code),
+              window.SwingEngine.fetchStockNews(item.code, 5)
+            ]);
+            if (fnd && fnd.isProfitable === false) risks.push("영업적자");
+            const foundKw = new Set();
+            for (const n of (news || [])) {
+              const hay = `${n.title || ""} ${n.summary || ""}`;
+              for (const kw of MINE_KW) if (hay.includes(kw)) foundKw.add(kw);
+            }
+            for (const kw of [...foundKw].slice(0, 3)) risks.push(kw);
+          } catch (_) {}
+          item.mineCheck = { ok: risks.length === 0, risks };
+          return null;
+        });
+        renderInlineScanResults();
+        const badCnt = targets.filter((x) => x.mineCheck && !x.mineCheck.ok).length;
+        if (window.AndroidBridge && window.AndroidBridge.showToast) {
+          window.AndroidBridge.showToast(`상위 ${targets.length}종목 검증 완료 (지뢰주의 ${badCnt}건)`);
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🚨 지뢰검증";
+      }
+    });
   }
 
   // ------------------------------------------------------------------
@@ -2585,13 +2642,13 @@
 
   document.getElementById("btnShareList").addEventListener("click", () => {
     if (!state.filtered.length) return alert("공유할 추천 종목이 없습니다.");
-    const lines = ["[집사러가자 스윙 추천 종목 TOP 15]"];
+    const lines = ["[LDH투자 스윙 추천 종목 TOP 15]"];
     state.filtered.slice(0, 15).forEach((r, idx) => {
       const tp = r.tradePlan;
       lines.push(`${idx + 1}. [${r.grade}/${r.totalScore}점] ${r.meta.name}(${r.meta.code}) ${r.strategyType} | 현재 ${Math.round(r.meta.closePrice).toLocaleString()}원(${r.meta.changeRate >= 0 ? "+" : ""}${r.meta.changeRate}%) | RS ${r.rsRating} | 손절 ${tp.stopLoss.toLocaleString()}(-${tp.riskPct}%) / 1차 ${tp.target1.toLocaleString()}`);
     });
     const text = lines.join("\n");
-    if (window.AndroidBridge && window.AndroidBridge.shareText) window.AndroidBridge.shareText("집사러가자 스윙 추천", text);
+    if (window.AndroidBridge && window.AndroidBridge.shareText) window.AndroidBridge.shareText("LDH투자 스윙 추천", text);
     else { navigator.clipboard && navigator.clipboard.writeText(text); alert("클립보드에 복사되었습니다."); }
   });
 
