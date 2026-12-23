@@ -101,10 +101,19 @@
 
   // 최근 스캔 결과 자동 저장 / 복원 (가볍게 요약 저장 → 터치 시 실시간 차트 자동 재조회)
   function saveScanSnapshot(results) {
-    const lite = results.slice(0, 150).map((r) => ({
+    const lite = results.slice(0, 150).map((r) => {
+      if (r.probUp === undefined && r.rows && r.ind) {
+        try {
+          const p = window.SwingEngine.computeChartProbability(r, null, state.marketRegime);
+          r.probUp = p.upProb;
+          r.probEv = p.expectedValuePct;
+        } catch (_) {}
+      }
+      return {
       isSnapshot: true,
       meta: r.meta,
       totalScore: r.totalScore, grade: r.grade,
+      probUp: r.probUp, probEv: r.probEv,
       trendScore: r.trendScore, patternScore: r.patternScore, momentumScore: r.momentumScore,
       supplyScore: r.supplyScore, fundScore: r.fundScore,
       strategyType: r.strategyType, badges: r.badges,
@@ -127,7 +136,8 @@
         doubleBuyDays5d: r.supply.doubleBuyDays5d,
         dates: r.supply.dates.slice(0, 1)
       } : null
-    }));
+      };
+    });
     const savedAt = new Date().toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
     lsSave(LS_KEYS.SCAN, { savedAt, items: lite });
     document.getElementById("lastScanMeta").textContent = `저장됨 ${savedAt}`;
@@ -2877,11 +2887,28 @@
     const isTrendGroup = (r) => r.stage === 2 && r.rsRating >= 70 && (r.weeklyBull || r.minerviniPassed >= 6);
     const isRealDbl = (r) => r.isRealDoubleBuy || r.isConsecDoubleBuy;
     const isSafeGroup = (r) => r.isMineFree !== false && (r.isTurnaround || r.isKimValue || (r.fundScore >= 5));
+    const getProb = (r) => {
+      if (r.probUp !== undefined) return { up: r.probUp, ev: r.probEv ?? 0 };
+      if (r.rows && r.ind) {
+        try {
+          const p = window.SwingEngine.computeChartProbability(r, null, state.marketRegime);
+          r.probUp = p.upProb;
+          r.probEv = p.expectedValuePct;
+          return { up: r.probUp, ev: r.probEv };
+        } catch (_) {}
+      }
+      return { up: 0, ev: -1 };
+    };
 
     let list = state.allResults.filter((r) => {
       if (r.totalScore < minScore) return false;
       if (kw && !r.meta.name.toLowerCase().includes(kw) && !r.meta.code.includes(kw)) return false;
-      if (eliteOnly && !kw && (r.totalScore < 55 || r.stage === 4)) return false;
+      if (state.activePreset === "HIGH_PROB") {
+        const pr = getProb(r);
+        if (r.isMineFree === false || pr.up < 70 || pr.ev <= 0) return false;
+      } else if (eliteOnly && !kw && (r.totalScore < 55 || r.stage === 4)) {
+        return false;
+      }
       if (strat === "BREAK_IGN" && !isBreakGroup(r)) return false;
       if (strat === "PULLBACK" && !isPullGroup(r)) return false;
       if (strat === "VCP_HIGH" && !isVcpGroup(r)) return false;
@@ -2898,7 +2925,8 @@
       return true;
     });
 
-    if (sortBy === "score") list.sort((a, b) => b.totalScore - a.totalScore);
+    if (state.activePreset === "HIGH_PROB") list.sort((a, b) => (b.probUp || 0) - (a.probUp || 0) || (b.probEv || 0) - (a.probEv || 0));
+    else if (sortBy === "score") list.sort((a, b) => b.totalScore - a.totalScore);
     else if (sortBy === "rs") list.sort((a, b) => b.rsRating - a.rsRating);
     else if (sortBy === "tval") list.sort((a, b) => b.tradingValueEok - a.tradingValueEok);
     else if (sortBy === "chg") list.sort((a, b) => b.meta.changeRate - a.meta.changeRate);
@@ -2909,7 +2937,10 @@
 
     const box = document.getElementById("stockListContainer");
     if (!list.length) {
-      box.innerHTML = `<div class="empty-box">${state.allResults.length ? "필터 조건에 맞는 종목이 없습니다." : "먼저 [시장·스캔] 탭에서 스캔을 실행해 주세요."}</div>`;
+      const emptyMsg = state.activePreset === "HIGH_PROB"
+        ? "🏆 현재 <b>상승 확률 70% 이상 + 재무안전 + 기대값(+)</b>을 동시에 통과한 종목이 없습니다.<br><span style='font-size:11.5px; color:#64748B;'>억지 매매 방지 구간입니다. 장중 재스캔하거나 관망을 권장합니다.</span>"
+        : (state.allResults.length ? "필터 조건에 맞는 종목이 없습니다." : "먼저 [시장·스캔] 탭에서 스캔을 실행해 주세요.");
+      box.innerHTML = `<div class="empty-box">${emptyMsg}</div>`;
       return;
     }
 
@@ -2940,6 +2971,8 @@
           </div>
           <div class="sc-meta">${(() => {
             const tags = [`<span class="tag tag-strat">${r.strategyType}</span>`, `<span class="tag">RS ${r.rsRating}</span>`, `<span class="tag tag-risk">손절 -${r.tradePlan.riskPct}%</span>`];
+            if (r.probUp >= 70) tags.unshift(`<span class="tag" style="background:#FEF3C7;color:#92400E;border-color:#F59E0B;font-weight:800;">🏆 확률 ${r.probUp}%</span>`);
+            else if (r.probUp >= 65) tags.unshift(`<span class="tag" style="background:#ECFDF5;color:#047857;border-color:#A7F3D0;font-weight:800;">확률 ${r.probUp}%</span>`);
             if (r.isRealDoubleBuy) tags.unshift(`<span class="tag tag-sup">🏦 찐쌍끌이</span>`);
             else if (r.isConsecDoubleBuy) tags.unshift(`<span class="tag tag-sup">🏦 연속쌍끌이</span>`);
             if (r.isMineFree === false) tags.push(`<span class="tag" style="background:#FEF2F2;color:#DC2626;border-color:#FECACA;">💣 재무주의</span>`);
