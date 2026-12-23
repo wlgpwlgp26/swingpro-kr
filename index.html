@@ -9,14 +9,14 @@
   <meta property="og:title" content="LDH투자(집사줄게)" />
   <meta property="og:description" content="국내 주식 스윙 · 종가베팅 · 세력 매집 · 쌍바닥 분석 앱" />
   <meta property="og:image" content="https://wlgpwlgp26.github.io/swingpro-kr/og-thumb.png" />
-  <link rel="stylesheet" href="style.css?v=52" />
+  <link rel="stylesheet" href="style.css?v=53" />
 </head>
 <body>
   <!-- LDH투자 MTS 스타일 딥 네이비 상단 헤더 -->
   <header class="app-header">
     <div class="row" style="gap:7px;">
       <span class="kis-brand"><span class="kis-mark">LDH</span>LDH투자</span>
-      <span class="ver-pill">v4.6</span>
+      <span class="ver-pill">v4.7</span>
       <span id="hdrDateText">실시간</span>
     </div>
     <div class="row" style="gap:5px;">
@@ -337,6 +337,20 @@
         </div>
       </div>
     </div>
+
+    <!-- 📈 스캐너 사후 성적표 (추천 종목 실제 수익률 자동 채점) -->
+    <div class="card">
+      <div class="card-title">
+        <span>📈 스캐너 사후 성적표</span>
+        <div class="row" style="gap:4px;">
+          <button class="btn btn-sm btn-primary" id="btnRefreshPickLog" style="padding:3px 8px; font-size:10.5px;">성적 채점 ↻</button>
+          <button class="btn btn-sm" id="btnClearPickLog" style="padding:3px 8px; font-size:10.5px;">초기화</button>
+        </div>
+      </div>
+      <div id="pickLogContainer" style="font-size:11.5px; color:#475569;">
+        <div class="empty-box" style="padding:14px 10px;">스캔을 실행하면 모드별 상위 추천 종목이 자동 기록되어 사후 수익률·승률을 채점할 수 있습니다.</div>
+      </div>
+    </div>
   </section>
 
   <!-- TAB 4: 📈 차트 · 상세 진단 · 백테스트 · 종목뉴스 -->
@@ -361,6 +375,7 @@
           <div class="row" style="gap:4px;">
             <button class="star-btn" id="btnDetailStar" title="관심종목 저장">☆</button>
             <button class="btn btn-sm" id="btnDetailCompare" style="background:#F5F3FF; color:#6D28D9; border-color:#DDD6FE;">⚖️ 비교</button>
+            <button class="btn btn-sm" id="btnCopyCode" title="종목코드 복사">📋</button>
             <button class="btn btn-sm" id="btnAddHolding">💼 보유</button>
             <button class="btn btn-sm" id="btnOpenNaver">네이버↗</button>
           </div>
@@ -637,9 +652,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=52"></script>
-  <script src="engine.js?v=52"></script>
-  <script src="chart.js?v=52"></script>
-  <script src="app.js?v=52"></script>
+  <script src="guides.js?v=53"></script>
+  <script src="engine.js?v=53"></script>
+  <script src="chart.js?v=53"></script>
+  <script src="app.js?v=53"></script>
 </body>
 </html>

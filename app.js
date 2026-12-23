@@ -12,6 +12,7 @@
     WATCH_FOLDERS: "jib_watch_folders_v1",
     HOLD: "jib_holdings_v1",
     JOURNAL: "jib_journal_v1",
+    PICK_LOG: "jib_pick_log_v1",
     SCAN: "jib_last_scan_v1",
     WHALE: "jib_whale_scan_v1",
     DB: "jib_db_scan_v1",
@@ -58,6 +59,7 @@
     activeWatchFolder: "ALL",
     holdings: lsLoad(LS_KEYS.HOLD, []),    // [{ code, name, buyPrice, qty, stopLoss, target1, target2, curPrice }]
     journal: lsLoad(LS_KEYS.JOURNAL, []),  // [{ code, name, buyPrice, sellPrice, qty, pnl, retPct, closedAt }]
+    pickLog: lsLoad(LS_KEYS.PICK_LOG, []), // [{ date, mode, code, name, entryPrice, curPrice, retPct }]
     lastWatchSyncMs: 0,
     prefs: lsLoad(LS_KEYS.PREFS, { market: "ALL", scope: "100", mcap: 1000, tval: 50, exclPref: true, cap: 1000, riskPct: 1.5 })
   };
@@ -1287,8 +1289,9 @@
       });
     }
 
-    // 3) 📒 내 스윙 매매일지 (실현손익) + 홈 화면 보유종목 긴급 배너 + 1분 브리핑
+    // 3) 📒 내 스윙 매매일지 (실현손익) + 스캐너 사후 성적표 + 홈 화면 보유종목 긴급 배너 + 1분 브리핑
     renderJournal();
+    renderPickLog();
     renderHomeHoldingAlerts();
     renderHomeBriefing();
   }
@@ -1481,6 +1484,110 @@
       renderJournal();
     }
   });
+
+  // 📈 스캐너 사후 성적표 & 종목코드 1초 복사
+  function recordScanPicks(mode, items) {
+    if (!Array.isArray(items) || !items.length) return;
+    const d = new Date();
+    const today = `${d.getMonth() + 1}/${d.getDate()}`;
+    const top = items.slice(0, 5);
+    for (const x of top) {
+      const code = (x.meta && x.meta.code) || x.code;
+      const name = (x.meta && x.meta.name) || x.name;
+      const price = Math.round(((x.meta && x.meta.closePrice) || x.closePrice || 0));
+      if (!code || !price) continue;
+      if (state.pickLog.some((p) => p.date === today && p.mode === mode && p.code === code)) continue;
+      state.pickLog.unshift({ date: today, mode, code, name, entryPrice: price, curPrice: price, retPct: 0 });
+    }
+    state.pickLog = state.pickLog.slice(0, 80);
+    lsSave(LS_KEYS.PICK_LOG, state.pickLog);
+    renderPickLog();
+  }
+
+  function renderPickLog() {
+    const box = document.getElementById("pickLogContainer");
+    if (!box) return;
+    const list = state.pickLog || [];
+    if (!list.length) {
+      box.innerHTML = `<div class="empty-box" style="padding:14px 10px;">스캔을 실행하면 모드별 상위 추천 종목이 자동 기록되어 사후 수익률·승률을 채점할 수 있습니다.</div>`;
+      return;
+    }
+    const modeNames = { SWING: "스윙", CLOSING: "종가베팅", WHALE: "세력매집", DOUBLE_BOTTOM: "쌍바닥" };
+    const byMode = {};
+    for (const p of list) {
+      if (!byMode[p.mode]) byMode[p.mode] = { cnt: 0, wins: 0, sumRet: 0 };
+      byMode[p.mode].cnt++;
+      if ((p.retPct || 0) > 0) byMode[p.mode].wins++;
+      byMode[p.mode].sumRet += (p.retPct || 0);
+    }
+    const sumHtml = `<div class="sc-meta" style="margin-bottom:6px;">` + Object.entries(byMode).map(([k, s]) => {
+      const wr = Math.round((s.wins / s.cnt) * 100);
+      const ar = (s.sumRet / s.cnt).toFixed(1);
+      const cls = Number(ar) >= 0 ? "up" : "down";
+      return `<span class="tag">${modeNames[k] || k} ${s.cnt}건 · 승률 ${wr}% · <b class="${cls}">${Number(ar) >= 0 ? "+" : ""}${ar}%</b></span>`;
+    }).join("") + `</div>`;
+    const rowsHtml = `<table class="sup-tbl"><thead><tr><th>일자/모드</th><th>종목</th><th>기록가</th><th>수익률</th></tr></thead><tbody>` +
+      list.slice(0, 12).map((p) => {
+        const cls = (p.retPct || 0) > 0 ? "up" : (p.retPct || 0) < 0 ? "down" : "";
+        return `<tr><td>${p.date} ${modeNames[p.mode] || p.mode}</td><td style="font-weight:700;">${p.name}</td><td>${Math.round(p.entryPrice).toLocaleString()}</td><td class="${cls}"><b>${(p.retPct || 0) >= 0 ? "+" : ""}${(p.retPct || 0).toFixed(1)}%</b></td></tr>`;
+      }).join("") + `</tbody></table>`;
+    box.innerHTML = sumHtml + rowsHtml;
+  }
+
+  async function refreshPickLogPrices() {
+    const btn = document.getElementById("btnRefreshPickLog");
+    if (!state.pickLog.length) return;
+    if (btn) { btn.disabled = true; btn.textContent = "채점중..."; }
+    try {
+      const codes = [...new Set(state.pickLog.slice(0, 30).map((p) => p.code))];
+      const priceMap = new Map();
+      await window.SwingEngine.runPool(codes, 6, async (c) => {
+        const m = await window.SwingEngine.fetchBasicMeta(c);
+        if (m && m.closePrice > 0) priceMap.set(c, m.closePrice);
+        return null;
+      });
+      state.pickLog.forEach((p) => {
+        const cur = priceMap.get(p.code);
+        if (cur && p.entryPrice > 0) {
+          p.curPrice = cur;
+          p.retPct = Math.round(((cur / p.entryPrice) - 1) * 1000) / 10;
+        }
+      });
+      lsSave(LS_KEYS.PICK_LOG, state.pickLog);
+      renderPickLog();
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "성적 채점 ↻"; }
+    }
+  }
+
+  if (document.getElementById("btnRefreshPickLog")) {
+    document.getElementById("btnRefreshPickLog").addEventListener("click", refreshPickLogPrices);
+  }
+  if (document.getElementById("btnClearPickLog")) {
+    document.getElementById("btnClearPickLog").addEventListener("click", () => {
+      if (!state.pickLog.length) return;
+      if (confirm("스캐너 사후 성적표 기록을 초기화할까요?")) {
+        state.pickLog = [];
+        lsSave(LS_KEYS.PICK_LOG, []);
+        renderPickLog();
+      }
+    });
+  }
+  if (document.getElementById("btnCopyCode")) {
+    document.getElementById("btnCopyCode").addEventListener("click", () => {
+      if (!state.selected || !state.selected.meta) return;
+      const code = state.selected.meta.code;
+      const name = state.selected.meta.name;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).catch(() => {});
+      }
+      if (window.AndroidBridge && window.AndroidBridge.showToast) {
+        window.AndroidBridge.showToast(`${name} (${code}) 종목코드 복사됨! 증권사 앱에 붙여넣기하세요.`);
+      } else {
+        alert(`${name} (${code}) 종목코드가 복사되었습니다.`);
+      }
+    });
+  }
 
   async function refreshHoldingsPrices(silent = false) {
     const btn = document.getElementById("btnRefreshHoldings");
@@ -1747,6 +1854,7 @@
       state.allResults = finalResults;
       state.byCode = new Map(finalResults.map((x) => [x.meta.code, x]));
       saveScanSnapshot(finalResults);
+      recordScanPicks("SWING", finalResults);
       applyFilters();
 
       setProgress(100, `완료! 총 ${finalResults.length}종목 분석 완료`);
@@ -2001,6 +2109,7 @@
       if (document.getElementById("chkEliteOnly")) document.getElementById("chkEliteOnly").checked = false;
       document.querySelectorAll(".preset-pill").forEach((p) => p.classList.toggle("active", p.dataset.preset === "ALL"));
       saveScanSnapshot(finalResults);
+      recordScanPicks("CLOSING", finalResults);
       applyFilters();
 
       const mult = finalResults.length && finalResults[0].ind ? (finalResults[0].ind.intradayVolMult || 1) : 1;
@@ -2254,6 +2363,7 @@
       state.whaleResults.sort((a, b) => b.accumScore - a.accumScore || b.accumBarCount - a.accumBarCount);
       const savedAt = new Date().toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
       lsSave(LS_KEYS.WHALE, { savedAt, items: state.whaleResults.slice(0, 200) });
+      recordScanPicks("WHALE", state.whaleResults);
       renderWhaleResults();
 
       if (state.whaleCancelled) {
@@ -2330,6 +2440,7 @@
       state.dbResults.sort((a, b) => b.accumScore - a.accumScore || a.lowDiffPct - b.lowDiffPct);
       const savedAt = new Date().toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
       lsSave(LS_KEYS.DB, { savedAt, items: state.dbResults.slice(0, 200) });
+      recordScanPicks("DOUBLE_BOTTOM", state.dbResults);
       renderDoubleBottomResults();
       setProgress(100, state.whaleCancelled
         ? `중지됨 · 쌍바닥 포착 ${state.dbResults.length}종목 저장`
