@@ -80,8 +80,8 @@ jobs:
                   applicationId "com.ldhinvest.app"
                   minSdk 24
                   targetSdk 34
-                  versionCode 38
-                  versionName "3.8"
+                  versionCode 47
+                  versionName "4.7"
               }
               buildTypes {
                   debug {
@@ -118,7 +118,7 @@ jobs:
               <application
                   android:label="LDH투자"
                   android:icon="@drawable/ic_launcher"
-                  android:usesCleartextTraffic="true"
+                  android:usesCleartextTraffic="false"
                   android:hardwareAccelerated="true"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar">
                   <activity
@@ -177,10 +177,10 @@ jobs:
                   ws.setDomStorageEnabled(true);
                   ws.setDatabaseEnabled(true);
                   ws.setAllowFileAccess(true);
-                  ws.setAllowContentAccess(true);
+                  ws.setAllowContentAccess(false);
                   ws.setCacheMode(WebSettings.LOAD_DEFAULT);
-                  ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/3.8");
+                  ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/4.7");
 
                   webView.setWebViewClient(new WebViewClient());
                   webView.setWebChromeClient(new WebChromeClient());
@@ -220,6 +220,11 @@ jobs:
                           HttpURLConnection conn = null;
                           try {
                               URL url = new URL(urlStr);
+                              String host = url.getHost() != null ? url.getHost().toLowerCase() : "";
+                              if (!"https".equalsIgnoreCase(url.getProtocol()) ||
+                                  !(host.endsWith("naver.com") || host.endsWith("pstatic.net"))) {
+                                  throw new SecurityException("Blocked non-HTTPS or disallowed host");
+                              }
                               conn = (HttpURLConnection) url.openConnection();
                               conn.setRequestMethod("GET");
                               conn.setConnectTimeout(12000);
@@ -308,7 +313,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "LDH투자 Android APK (최신 v3.8)"
+          name: "LDH투자 Android APK (최신 v4.7)"
           body: |
             ## LDH투자 안드로이드 설치 파일 (APK)
             - 아래 **`LDH-Invest.apk`** 파일을 눌러 바로 다운로드 후 설치하세요.
