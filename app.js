@@ -1761,6 +1761,118 @@
     document.getElementById("btnCalcRecovery").addEventListener("click", runRecoveryDiagnosis);
   }
 
+  // 📷 앱 내 증권사 스크린샷 자동 인식 (Tesseract.js 한국어+영어 OCR 지연 로딩)
+  let _tesseractPromise = null;
+  function loadTesseract() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (_tesseractPromise) return _tesseractPromise;
+    _tesseractPromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+      s.onload = () => resolve(window.Tesseract);
+      s.onerror = () => { _tesseractPromise = null; reject(new Error("OCR 엔진 로드 실패 (인터넷 연결을 확인하세요)")); };
+      document.head.appendChild(s);
+    });
+    return _tesseractPromise;
+  }
+
+  function parseBrokerOcrText(rawText) {
+    const clean = String(rawText || "").replace(/\u00a0/g, " ");
+    const toNum = (s) => {
+      const v = Number(String(s || "").replace(/[^\d]/g, ""));
+      return isFinite(v) && v > 0 ? v : 0;
+    };
+
+    const pickByLabel = (re) => {
+      const m = clean.match(re);
+      return m ? toNum(m[1]) : 0;
+    };
+
+    const avg = pickByLabel(/(?:평단가|평균단가|매입단가|매수가|매입가)[^\d]{0,12}([\d,]{3,})/);
+    const cur = pickByLabel(/(?:현재가|종가|평가단가|시장가)[^\d]{0,12}([\d,]{3,})/);
+    const qty = pickByLabel(/(?:보유수량|수량|잔고|가능수량)[^\d]{0,10}([\d,]{1,})/);
+
+    // 6자리 종목코드 탐지 (숫자 6자리 우선)
+    const codeMatch = clean.match(/(?:^|\D)(\d{6})(?:\D|$)/);
+    const code = codeMatch ? codeMatch[1] : "";
+
+    // 한글 종목명 후보 추출 (흔한 UI 용어 제외)
+    const stopWords = new Set(["평단가", "평균단가", "매입단가", "매수가", "매입가", "현재가", "평가금액", "평가손익", "수익률", "보유수량", "잔고", "매수", "매도", "코스피", "코스닥", "주문", "차트", "계좌", "수수료", "세금"]);
+    const koTokens = (clean.match(/[가-힣]{2,10}/g) || []).filter((t) => !stopWords.has(t));
+
+    return { avg, cur, qty, code, koTokens: [...new Set(koTokens)].slice(0, 6) };
+  }
+
+  if (document.getElementById("btnRecUploadShot") && document.getElementById("inpRecShot")) {
+    const shotBtn = document.getElementById("btnRecUploadShot");
+    const shotInp = document.getElementById("inpRecShot");
+    const ocrStatus = document.getElementById("recOcrStatus");
+
+    shotBtn.addEventListener("click", () => shotInp.click());
+    shotInp.addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      shotBtn.disabled = true;
+      ocrStatus.style.display = "block";
+      ocrStatus.innerHTML = "⏳ 한국어 OCR 엔진 불러오는 중 (최초 1회 몇 초 소요)...";
+      try {
+        const T = await loadTesseract();
+        const res = await T.recognize(file, "kor+eng", {
+          logger: (m) => {
+            if (m && m.status === "recognizing text" && typeof m.progress === "number") {
+              ocrStatus.innerHTML = `🔍 스크린샷 글자 읽는 중... <b>${Math.round(m.progress * 100)}%</b>`;
+            }
+          }
+        });
+        const text = (res && res.data && res.data.text) || "";
+        const parsed = parseBrokerOcrText(text);
+
+        // 종목코드 또는 한글 종목명 후보로 네이버 실시간 시세 매칭 시도
+        let matchedStock = null;
+        if (parsed.code) {
+          matchedStock = await window.SwingEngine.fetchBasicMeta(parsed.code);
+        }
+        if (!matchedStock && parsed.koTokens.length) {
+          for (const tk of parsed.koTokens) {
+            try {
+              const ac = await window.SwingEngine.searchAutocomplete(tk, 3);
+              if (ac && ac.length) {
+                matchedStock = await window.SwingEngine.fetchBasicMeta(ac[0].code);
+                if (matchedStock) break;
+              }
+            } catch (_) {}
+          }
+        }
+
+        if (parsed.avg > 0) document.getElementById("inpRecAvg").value = parsed.avg;
+        if (parsed.qty > 0) document.getElementById("inpRecQty").value = parsed.qty;
+        if (matchedStock && matchedStock.closePrice > 0) {
+          document.getElementById("inpRecCur").value = Math.round(matchedStock.closePrice);
+          const sel = document.getElementById("selRecHolding");
+          if (sel && ![...sel.options].some((o) => o.value === matchedStock.code)) {
+            sel.add(new Option(`📷 ${matchedStock.name} (${matchedStock.code})`, matchedStock.code));
+          }
+          if (sel) sel.value = matchedStock.code;
+        } else if (parsed.cur > 0) {
+          document.getElementById("inpRecCur").value = parsed.cur;
+        }
+
+        const safeSnippet = text.replace(/</g, "&lt;").replace(/\n+/g, " / ").slice(0, 140);
+        ocrStatus.innerHTML =
+          `✅ 인식 완료!${matchedStock ? ` 종목: <b>${matchedStock.name}(${matchedStock.code})</b>` : ""}` +
+          `<br><span style="color:#B45309;">※ 작은 숫자 오인식 가능성이 있으니 위 입력칸(평단·수량·현재가)을 꼭 확인하세요.</span>` +
+          `<br><span style="color:#94A3B8; font-size:10px;">원문: ${safeSnippet}...</span>`;
+
+        runRecoveryDiagnosis();
+      } catch (err) {
+        ocrStatus.innerHTML = `<span style="color:#B91C1C;">⚠️ 인식 실패: ${err.message}</span>`;
+      } finally {
+        shotBtn.disabled = false;
+        shotInp.value = "";
+      }
+    });
+  }
+
   document.getElementById("btnRefreshHoldings").addEventListener("click", () => refreshHoldingsPrices(false));
 
   // 관심종목 폴더 생성 / 삭제

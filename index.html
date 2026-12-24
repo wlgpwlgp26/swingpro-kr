@@ -9,14 +9,14 @@
   <meta property="og:title" content="LDH투자(집사줄게)" />
   <meta property="og:description" content="국내 주식 스윙 · 종가베팅 · 세력 매집 · 쌍바닥 분석 앱" />
   <meta property="og:image" content="https://wlgpwlgp26.github.io/swingpro-kr/og-thumb.png" />
-  <link rel="stylesheet" href="style.css?v=56" />
+  <link rel="stylesheet" href="style.css?v=57" />
 </head>
 <body>
   <!-- LDH투자 MTS 스타일 딥 네이비 상단 헤더 -->
   <header class="app-header">
     <div class="row" style="gap:7px;">
       <span class="kis-brand"><span class="kis-mark">LDH</span>LDH투자</span>
-      <span class="ver-pill">v5.0</span>
+      <span class="ver-pill">v5.1</span>
       <span id="hdrDateText">실시간</span>
     </div>
     <div class="row" style="gap:5px;">
@@ -318,6 +318,13 @@
         <button class="btn btn-sm" id="btnToggleRecovery" style="padding:2px 8px; font-size:10.5px;">열기 ▼</button>
       </div>
       <div id="recoveryBody" style="display:none; margin-top:9px;">
+        <div style="margin-bottom:8px;">
+          <input type="file" id="inpRecShot" accept="image/*" style="display:none;" />
+          <button class="btn btn-full" id="btnRecUploadShot" style="background:#EFF6FF; color:#1D4ED8; border:1px dashed #60A5FA; font-weight:800; padding:9px 10px;">
+            📷 증권사 스크린샷 올려서 자동 인식 (OCR)
+          </button>
+          <div id="recOcrStatus" style="display:none; font-size:11px; color:#475569; margin-top:5px; line-height:1.45;"></div>
+        </div>
         <div class="field" style="margin-bottom:7px;">
           <label style="font-size:11px; font-weight:700; color:#475569;">보유 손실 종목 불러오기 (또는 아래 직접 입력)</label>
           <select id="selRecHolding" style="font-size:12px;">
@@ -681,9 +688,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=56"></script>
-  <script src="engine.js?v=56"></script>
-  <script src="chart.js?v=56"></script>
-  <script src="app.js?v=56"></script>
+  <script src="guides.js?v=57"></script>
+  <script src="engine.js?v=57"></script>
+  <script src="chart.js?v=57"></script>
+  <script src="app.js?v=57"></script>
 </body>
 </html>
