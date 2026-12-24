@@ -1792,15 +1792,105 @@
     const cur = pickByLabel(/(?:현재가|종가|평가단가|시장가)[^\d]{0,12}([\d,]{3,})/);
     const qty = pickByLabel(/(?:보유수량|수량|잔고|가능수량)[^\d]{0,10}([\d,]{1,})/);
 
-    // 6자리 종목코드 탐지 (숫자 6자리 우선)
-    const codeMatch = clean.match(/(?:^|\D)(\d{6})(?:\D|$)/);
-    const code = codeMatch ? codeMatch[1] : "";
+    // 6자리 종목코드 탐지 (숫자 6자리 우선 · 중복 전부 수집)
+    const codeMatches = [...clean.matchAll(/(?:^|\D)(\d{6})(?:\D|$)/g)].map((m) => m[1]);
+    const codes = [...new Set(codeMatches)].slice(0, 6);
+
+    // 중복 숫자 후보 추출 (가격 후보 vs 수량 후보)
+    const allRawNums = (clean.match(/\d{1,3}(?:,\d{3})+|\d{3,7}/g) || [])
+      .map((s) => toNum(s))
+      .filter((n) => n > 0 && n < 50000000);
+    const uniqPrices = [...new Set(allRawNums.filter((n) => n >= 500 && n <= 5000000))].slice(0, 8);
+    const uniqQtys = [...new Set(allRawNums.filter((n) => n >= 1 && n <= 100000))].slice(0, 6);
 
     // 한글 종목명 후보 추출 (흔한 UI 용어 제외)
     const stopWords = new Set(["평단가", "평균단가", "매입단가", "매수가", "매입가", "현재가", "평가금액", "평가손익", "수익률", "보유수량", "잔고", "매수", "매도", "코스피", "코스닥", "주문", "차트", "계좌", "수수료", "세금"]);
     const koTokens = (clean.match(/[가-힣]{2,10}/g) || []).filter((t) => !stopWords.has(t));
 
-    return { avg, cur, qty, code, koTokens: [...new Set(koTokens)].slice(0, 6) };
+    return { avg, cur, qty, code: codes[0] || "", codes, uniqPrices, uniqQtys, koTokens: [...new Set(koTokens)].slice(0, 6) };
+  }
+
+  function renderOcrCandidatePicker(stockCands, parsed) {
+    const picker = document.getElementById("recOcrPicker");
+    if (!picker) return;
+    const hasMulti = stockCands.length >= 2 || parsed.uniqPrices.length >= 2 || !stockCands.length;
+    if (!hasMulti) { picker.style.display = "none"; return; }
+
+    const stockChips = stockCands.length
+      ? stockCands.map((s) => `<button class="btn btn-sm" data-ocrstock="${s.code}" style="padding:3px 7px; font-size:10.5px; background:#FFFFFF;">${s.name}(${s.code})</button>`).join("")
+      : `<span style="font-size:11px; color:#64748B;">자동 매칭된 종목이 없습니다. 아래에서 직접 입력해 주세요.</span>`;
+
+    const avgChips = parsed.uniqPrices.map((p) =>
+      `<button class="btn btn-sm" data-ocravg="${p}" style="padding:2px 6px; font-size:10.5px; background:#FFFBEB; color:#92400E; border-color:#FDE68A;">${p.toLocaleString()}원</button>`
+    ).join("");
+
+    const qtyChips = parsed.uniqQtys.map((q) =>
+      `<button class="btn btn-sm" data-ocrqty="${q}" style="padding:2px 6px; font-size:10.5px; background:#F0FDF4; color:#15803D; border-color:#BBF7D0;">${q.toLocaleString()}주</button>`
+    ).join("");
+
+    picker.style.display = "block";
+    picker.innerHTML = `
+      <div class="row" style="justify-content:space-between; margin-bottom:6px;">
+        <b style="font-size:11.5px; color:#0E2A47;">🔎 중복·불확실 항목 직접 선택 / 기입</b>
+        <button class="btn btn-sm" id="btnCloseOcrPicker" style="padding:1px 7px; font-size:10px;">확인 완료</button>
+      </div>
+      <div style="font-size:10.5px; font-weight:700; color:#475569; margin-bottom:3px;">1) 종목 선택 (또는 직접 기입)</div>
+      <div class="row" style="flex-wrap:wrap; gap:4px; margin-bottom:5px;">${stockChips}</div>
+      <div class="row" style="gap:5px; margin-bottom:7px;">
+        <input type="text" id="inpOcrManualStock" placeholder="종목명 또는 6자리 코드 직접 입력" style="flex:1; padding:5px 8px; font-size:11.5px;" />
+        <button class="btn btn-sm btn-primary" id="btnOcrManualFind" style="white-space:nowrap;">조회</button>
+      </div>
+      ${avgChips ? `<div style="font-size:10.5px; font-weight:700; color:#475569; margin-bottom:3px;">2) 평단가 후보 (누르면 바로 입력)</div><div class="row" style="flex-wrap:wrap; gap:4px; margin-bottom:6px;">${avgChips}</div>` : ""}
+      ${qtyChips ? `<div style="font-size:10.5px; font-weight:700; color:#475569; margin-bottom:3px;">3) 수량 후보 (누르면 바로 입력)</div><div class="row" style="flex-wrap:wrap; gap:4px;">${qtyChips}</div>` : ""}
+    `;
+
+    const applyMatchedStock = async (code) => {
+      const m = await window.SwingEngine.fetchBasicMeta(code);
+      if (!m) return false;
+      document.getElementById("inpRecCur").value = Math.round(m.closePrice || 0);
+      const sel = document.getElementById("selRecHolding");
+      if (sel && ![...sel.options].some((o) => o.value === m.code)) {
+        sel.add(new Option(`📷 ${m.name} (${m.code})`, m.code));
+      }
+      if (sel) sel.value = m.code;
+      const ocrStatus = document.getElementById("recOcrStatus");
+      if (ocrStatus) ocrStatus.innerHTML = `✅ 선택됨: <b>${m.name} (${m.code})</b> · 현재가 ${Math.round(m.closePrice).toLocaleString()}원 반영!`;
+      runRecoveryDiagnosis();
+      return true;
+    };
+
+    picker.querySelectorAll("[data-ocrstock]").forEach((btn) => {
+      btn.addEventListener("click", () => applyMatchedStock(btn.dataset.ocrstock));
+    });
+    picker.querySelectorAll("[data-ocravg]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.getElementById("inpRecAvg").value = Number(btn.dataset.ocravg);
+        runRecoveryDiagnosis();
+      });
+    });
+    picker.querySelectorAll("[data-ocrqty]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.getElementById("inpRecQty").value = Number(btn.dataset.ocrqty);
+        runRecoveryDiagnosis();
+      });
+    });
+    const mfBtn = document.getElementById("btnOcrManualFind");
+    if (mfBtn) {
+      mfBtn.addEventListener("click", async () => {
+        const q = (document.getElementById("inpOcrManualStock").value || "").trim();
+        if (!q) return;
+        mfBtn.disabled = true; mfBtn.textContent = "조회중";
+        try {
+          const found = await window.SwingEngine.searchSingleStock(q);
+          if (found) await applyMatchedStock(found.code);
+          else alert(`'${q}' 종목을 찾지 못했습니다.`);
+        } finally {
+          mfBtn.disabled = false; mfBtn.textContent = "조회";
+        }
+      });
+    }
+    const closeBtn = document.getElementById("btnCloseOcrPicker");
+    if (closeBtn) closeBtn.addEventListener("click", () => { picker.style.display = "none"; });
   }
 
   if (document.getElementById("btnRecUploadShot") && document.getElementById("inpRecShot")) {
@@ -1827,22 +1917,27 @@
         const text = (res && res.data && res.data.text) || "";
         const parsed = parseBrokerOcrText(text);
 
-        // 종목코드 또는 한글 종목명 후보로 네이버 실시간 시세 매칭 시도
-        let matchedStock = null;
-        if (parsed.code) {
-          matchedStock = await window.SwingEngine.fetchBasicMeta(parsed.code);
+        // 중복 후보 전부 수집 (6자리 코드들 + 한글 종목명 검색 결과들)
+        const candMap = new Map();
+        for (const cd of (parsed.codes || [])) {
+          try {
+            const m = await window.SwingEngine.fetchBasicMeta(cd);
+            if (m && !candMap.has(m.code)) candMap.set(m.code, { code: m.code, name: m.name, closePrice: m.closePrice });
+          } catch (_) {}
         }
-        if (!matchedStock && parsed.koTokens.length) {
-          for (const tk of parsed.koTokens) {
-            try {
-              const ac = await window.SwingEngine.searchAutocomplete(tk, 3);
-              if (ac && ac.length) {
-                matchedStock = await window.SwingEngine.fetchBasicMeta(ac[0].code);
-                if (matchedStock) break;
+        for (const tk of (parsed.koTokens || [])) {
+          if (candMap.size >= 6) break;
+          try {
+            const ac = await window.SwingEngine.searchAutocomplete(tk, 3);
+            for (const item of (ac || [])) {
+              if (!candMap.has(item.code) && candMap.size < 6) {
+                candMap.set(item.code, { code: item.code, name: item.name, closePrice: 0 });
               }
-            } catch (_) {}
-          }
+            }
+          } catch (_) {}
         }
+        const stockCands = [...candMap.values()];
+        let matchedStock = stockCands.length ? await window.SwingEngine.fetchBasicMeta(stockCands[0].code) : null;
 
         if (parsed.avg > 0) document.getElementById("inpRecAvg").value = parsed.avg;
         if (parsed.qty > 0) document.getElementById("inpRecQty").value = parsed.qty;
@@ -1859,10 +1954,11 @@
 
         const safeSnippet = text.replace(/</g, "&lt;").replace(/\n+/g, " / ").slice(0, 140);
         ocrStatus.innerHTML =
-          `✅ 인식 완료!${matchedStock ? ` 종목: <b>${matchedStock.name}(${matchedStock.code})</b>` : ""}` +
-          `<br><span style="color:#B45309;">※ 작은 숫자 오인식 가능성이 있으니 위 입력칸(평단·수량·현재가)을 꼭 확인하세요.</span>` +
+          `✅ 인식 완료!${matchedStock ? ` 기본 선택: <b>${matchedStock.name}(${matchedStock.code})</b>` : ""}` +
+          `${stockCands.length >= 2 ? ` <b style="color:#B45309;">(후보 ${stockCands.length}개 발견 — 아래에서 확인)</b>` : ""}` +
           `<br><span style="color:#94A3B8; font-size:10px;">원문: ${safeSnippet}...</span>`;
 
+        renderOcrCandidatePicker(stockCands, parsed);
         runRecoveryDiagnosis();
       } catch (err) {
         ocrStatus.innerHTML = `<span style="color:#B91C1C;">⚠️ 인식 실패: ${err.message}</span>`;
