@@ -1303,6 +1303,7 @@
     // 3) 📒 내 스윙 매매일지 (실현손익) + 스캐너 사후 성적표 + 홈 화면 보유종목 긴급 배너 + 1분 브리핑
     renderJournal();
     renderPickLog();
+    syncRecoveryHoldings();
     renderHomeHoldingAlerts();
     renderHomeBriefing();
   }
@@ -1626,6 +1627,138 @@
     } finally {
       btn.disabled = false; btn.textContent = "현재가 갱신 ↻";
     }
+  }
+
+  // 🩹 손실 계좌 회복 · 물타기 진단기
+  function syncRecoveryHoldings() {
+    const sel = document.getElementById("selRecHolding");
+    const badge = document.getElementById("recLossBadge");
+    if (!sel) return;
+    const losing = (state.holdings || []).filter((h) => {
+      const cur = h.curPrice || h.buyPrice;
+      return h.buyPrice > 0 && cur < h.buyPrice;
+    });
+    if (badge) {
+      if (losing.length) {
+        badge.style.display = "inline-block";
+        badge.textContent = `손실 ${losing.length}종목`;
+      } else {
+        badge.style.display = "none";
+      }
+    }
+    const prevVal = sel.value;
+    sel.innerHTML = `<option value="">직접 입력</option>` +
+      (state.holdings || []).map((h) => {
+        const cur = h.curPrice || h.buyPrice;
+        const ret = h.buyPrice > 0 ? ((cur / h.buyPrice) - 1) * 100 : 0;
+        return `<option value="${h.code}">${h.name} (${ret >= 0 ? "+" : ""}${ret.toFixed(1)}%)</option>`;
+      }).join("");
+    if (prevVal && [...sel.options].some((o) => o.value === prevVal)) sel.value = prevVal;
+  }
+
+  function runRecoveryDiagnosis() {
+    const box = document.getElementById("recoveryResult");
+    if (!box) return;
+    const avg = Number(document.getElementById("inpRecAvg").value) || 0;
+    const qty = Number(document.getElementById("inpRecQty").value) || 0;
+    const cur = Number(document.getElementById("inpRecCur").value) || 0;
+    const addMan = Math.max(0, Number(document.getElementById("inpRecAddMan").value) || 0);
+    const addAmt = addMan * 10000;
+
+    if (avg <= 0 || qty <= 0 || cur <= 0) {
+      box.innerHTML = `<div class="empty-box" style="padding:10px; font-size:11.5px;">평단가 · 수량 · 현재가를 입력해 주세요.</div>`;
+      return;
+    }
+    const investAmt = avg * qty;
+    const evalAmt = cur * qty;
+    const pnl = evalAmt - investAmt;
+    const lossPct = ((cur / avg) - 1) * 100;
+    const needBounce = cur < avg ? ((avg / cur) - 1) * 100 : 0;
+
+    if (lossPct >= 0) {
+      box.innerHTML = `<div style="background:#ECFDF5; border:1px solid #A7F3D0; border-radius:9px; padding:10px; font-size:12px; color:#047857; font-weight:700;">🎉 현재 수익 구간(<b>+${lossPct.toFixed(2)}%</b>, +${Math.round(pnl / 10000).toLocaleString()}만원)입니다. 물타기가 아니라 손절선 상향·분할 익절 구간입니다!</div>`;
+      return;
+    }
+
+    const addQty = addAmt > 0 ? Math.floor(addAmt / cur) : 0;
+    const realAddAmt = addQty * cur;
+    const newQty = qty + addQty;
+    const newInvest = investAmt + realAddAmt;
+    const newAvg = newQty > 0 ? Math.round(newInvest / newQty) : avg;
+    const newNeedBounce = newAvg > cur ? ((newAvg / cur) - 1) * 100 : 0;
+    const savedBounce = Math.max(0, needBounce - newNeedBounce);
+    // 추가 투입 후 -10% 더 하락 시 추가 리스크 경고
+    const drop10Pnl = (cur * 0.9 * newQty) - newInvest;
+    // 교체매매 비교: 손절 확정 후 건당 +7% 복리로 원금 회복까지 필요한 횟수
+    const tradesForRec7 = Math.ceil(Math.log(investAmt / Math.max(1, evalAmt)) / Math.log(1.07));
+    const tradesForRec5 = Math.ceil(Math.log(investAmt / Math.max(1, evalAmt)) / Math.log(1.05));
+
+    let verdictBg = "#FFFBEB", verdictBd = "#FDE68A", verdictClr = "#B45309", verdictTitle = "⚠️ 신중한 분할 물타기 검토";
+    let verdictBody = `손실폭(${lossPct.toFixed(1)}%)이 중간 구간입니다. 차트에서 <b>20일선 회복·양봉 반등</b>이 확인된 뒤에만 1회 분할로 접근하세요.`;
+    if (lossPct <= -25) {
+      verdictBg = "#FEF2F2"; verdictBd = "#FECACA"; verdictClr = "#B91C1C";
+      verdictTitle = "🚨 묻지마 물타기 금지 (비중 축소·교체 우선)";
+      verdictBody = `손실이 <b>${lossPct.toFixed(1)}%</b>로 깊어 본전까지 <b>+${needBounce.toFixed(1)}%</b> 급등이 필요합니다. 하락 추세에서 물을 타면 더 큰 자금이 묶입니다.`;
+    } else if (lossPct >= -10) {
+      verdictBg = "#ECFDF5"; verdictBd = "#A7F3D0"; verdictClr = "#047857";
+      verdictTitle = "✅ 회복 가능 구간 (지지선 확인 후 대응)";
+      verdictBody = `손실폭이 얕아 본전까지 <b>+${needBounce.toFixed(1)}%</b>만 오르면 회복됩니다. 물타기보다 기존 손절선을 지키며 반등을 기다리는 게 유리합니다.`;
+    }
+
+    const selCode = (document.getElementById("selRecHolding") && document.getElementById("selRecHolding").value) || "";
+    const goChartBtn = selCode ? `<button class="btn btn-sm btn-full" id="btnRecGoChart" style="margin-top:8px;">📈 이 종목 차트 · 5대 물타기 기준 확인 ▸</button>` : "";
+
+    box.innerHTML = `
+      <div style="background:${verdictBg}; border:1px solid ${verdictBd}; border-radius:9px; padding:9px 11px; margin-bottom:8px;">
+        <div style="font-size:12.5px; font-weight:900; color:${verdictClr}; margin-bottom:3px;">${verdictTitle}</div>
+        <div style="font-size:11.5px; color:#334155; line-height:1.5;">${verdictBody}</div>
+      </div>
+      <div class="bt-grid" style="margin-bottom:8px;">
+        <div class="bt-box"><div class="lbl">현재 손실률</div><div class="val down">${lossPct.toFixed(1)}%</div></div>
+        <div class="bt-box"><div class="lbl">평가 손실</div><div class="val down" style="font-size:11px;">${Math.round(pnl / 10000).toLocaleString()}만</div></div>
+        <div class="bt-box"><div class="lbl">본전 필요반등</div><div class="val" style="color:#B45309;">+${needBounce.toFixed(1)}%</div></div>
+        <div class="bt-box"><div class="lbl">새 평단가</div><div class="val" style="font-size:11px;">${newAvg.toLocaleString()}</div></div>
+      </div>
+      <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:9px; padding:8px 10px; font-size:11.5px; color:#334155; line-height:1.6;">
+        <b>1. 물타기 시뮬레이션 (+${addQty.toLocaleString()}주 / ${Math.round(realAddAmt / 10000).toLocaleString()}만원)</b><br>
+        • 평단가: ${Math.round(avg).toLocaleString()}원 → <b>${newAvg.toLocaleString()}원</b> (본전 반등 +${needBounce.toFixed(1)}% → <b>+${newNeedBounce.toFixed(1)}%</b>, ${savedBounce.toFixed(1)}%p 단축)<br>
+        • <span style="color:#B91C1C; font-weight:700;">⚠️ 물탄 뒤 -10% 더 하락 시 총 손실: ${Math.round(drop10Pnl / 10000).toLocaleString()}만원</span><br>
+        <b>2. 교체매매 복구 비교 (손절 후 추세주 회전 시)</b><br>
+        • 건당 <b>+5%</b> 복리 시 <b>${tradesForRec5}회</b> · 건당 <b>+7%</b> 복리 시 <b>${tradesForRec7}회</b>로 원금 회복 가능<br>
+        <b>3. 현실적 3단계 탈출 원칙</b><br>
+        • ① 반등 시 평단 근처가 아닌 <b>20일선·60일선 저항에서 절반 축소</b><br>
+        • ② 남은 자금으로 <b>` + "🏆 70%+ / ⚡ 10일선↑" + `</b> 정예 종목 교체<br>
+        • ③ 하락 중 추가 물타기는 <b>최대 1회(원금 30% 이내)</b>로 제한
+      </div>
+      ${goChartBtn}
+    `;
+    const gcBtn = document.getElementById("btnRecGoChart");
+    if (gcBtn && selCode) {
+      gcBtn.addEventListener("click", () => openStockByCode(selCode));
+    }
+  }
+
+  if (document.getElementById("btnToggleRecovery")) {
+    document.getElementById("btnToggleRecovery").addEventListener("click", (e) => {
+      const body = document.getElementById("recoveryBody");
+      if (!body) return;
+      const open = body.style.display !== "none";
+      body.style.display = open ? "none" : "block";
+      e.target.textContent = open ? "열기 ▼" : "접기 ▲";
+    });
+  }
+  if (document.getElementById("selRecHolding")) {
+    document.getElementById("selRecHolding").addEventListener("change", (e) => {
+      const h = (state.holdings || []).find((x) => x.code === e.target.value);
+      if (!h) return;
+      document.getElementById("inpRecAvg").value = Math.round(h.buyPrice);
+      document.getElementById("inpRecQty").value = Math.round(h.qty);
+      document.getElementById("inpRecCur").value = Math.round(h.curPrice || h.buyPrice);
+      runRecoveryDiagnosis();
+    });
+  }
+  if (document.getElementById("btnCalcRecovery")) {
+    document.getElementById("btnCalcRecovery").addEventListener("click", runRecoveryDiagnosis);
   }
 
   document.getElementById("btnRefreshHoldings").addEventListener("click", () => refreshHoldingsPrices(false));
