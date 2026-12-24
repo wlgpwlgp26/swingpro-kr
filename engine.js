@@ -2168,6 +2168,9 @@
 
     // 기타 지표
     const maAlignedShort = close > ma20 && ma5 > ma20 && ma20 > ma60;
+    const ma10Prev3 = ind.ma10[Math.max(0, i - 3)] ?? ma10;
+    const ma10Rising = ma10 >= ma10Prev3;
+    const aboveMa10 = close >= ma10 && ma10 >= ma20 * 0.995;
     const aboveCloud = close > (ind.cloudTop[i] ?? ma60);
     let minRank5 = 100;
     for (let k = Math.max(0, n - 5); k < n; k++) if (ind.bbRank[k] !== null && ind.bbRank[k] < minRank5) minRank5 = ind.bbRank[k];
@@ -2420,7 +2423,7 @@
       isRealDoubleBuy, isConsecDoubleBuy,
       mineRisks, isMineFree, priceAction, chartSignals,
       stage, stageLabel, rsRating, dist52wHigh: distHigh, dist52wLow: distLow,
-      adr20, isEp, epDetail, maAlignedShort, aboveCloud, isBbSqueeze, bbBreakout,
+      adr20, isEp, epDetail, maAlignedShort, aboveMa10, ma10Rising, ma10: Math.round(ma10), aboveCloud, isBbSqueeze, bbBreakout,
       rsi14, macdBull, volRatio20: volR, tradingValueEok: Math.round(tvalEok * 10) / 10,
       isBreakout, isPullback, supply, fundamental,
       tradePlan: {

@@ -560,6 +560,7 @@
       // 5) 이동평균선
       if (this.showMa) {
         drawLine(ind.ma5, "#D97706", 1.1);
+        drawLine(ind.ma10, "#0EA5E9", 1.5);
         drawLine(ind.ma20, "#EC4899", 1.4);
         drawLine(ind.ma50, "#059669", 1.15);
         drawLine(ind.ma150, "#7C3AED", 1.3);

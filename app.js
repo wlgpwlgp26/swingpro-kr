@@ -114,6 +114,7 @@
       meta: r.meta,
       totalScore: r.totalScore, grade: r.grade,
       probUp: r.probUp, probEv: r.probEv,
+      aboveMa10: r.aboveMa10, ma10Rising: r.ma10Rising, ma10: r.ma10,
       trendScore: r.trendScore, patternScore: r.patternScore, momentumScore: r.momentumScore,
       supplyScore: r.supplyScore, fundScore: r.fundScore,
       strategyType: r.strategyType, badges: r.badges,
@@ -2906,6 +2907,9 @@
       if (state.activePreset === "HIGH_PROB") {
         const pr = getProb(r);
         if (r.isMineFree === false || pr.up < 70 || pr.ev <= 0) return false;
+      } else if (state.activePreset === "ABOVE_MA10") {
+        const is10 = r.aboveMa10 !== undefined ? (r.aboveMa10 && r.ma10Rising !== false) : (r.rows && r.ind && r.ind.ma10 ? r.meta.closePrice >= r.ind.ma10[r.rows.length - 1] : false);
+        if (!is10 || r.isMineFree === false) return false;
       } else if (eliteOnly && !kw && (r.totalScore < 55 || r.stage === 4)) {
         return false;
       }
