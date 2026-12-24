@@ -9,14 +9,14 @@
   <meta property="og:title" content="LDH투자(집사줄게)" />
   <meta property="og:description" content="국내 주식 스윙 · 종가베팅 · 세력 매집 · 쌍바닥 분석 앱" />
   <meta property="og:image" content="https://wlgpwlgp26.github.io/swingpro-kr/og-thumb.png" />
-  <link rel="stylesheet" href="style.css?v=58" />
+  <link rel="stylesheet" href="style.css?v=59" />
 </head>
 <body>
   <!-- LDH투자 MTS 스타일 딥 네이비 상단 헤더 -->
   <header class="app-header">
     <div class="row" style="gap:7px;">
       <span class="kis-brand"><span class="kis-mark">LDH</span>LDH투자</span>
-      <span class="ver-pill">v5.2</span>
+      <span class="ver-pill">v5.3</span>
       <span id="hdrDateText">실시간</span>
     </div>
     <div class="row" style="gap:5px;">
@@ -297,13 +297,16 @@
   <section id="page-watch" class="page">
     <div class="card">
       <div class="card-title">
-        <span>💼 내 보유 스윙 종목 (손절·목표 추적)</span>
-        <button class="btn btn-sm btn-primary" id="btnRefreshHoldings">현재가 갱신 ↻</button>
+        <span>💼 내 보유 스윙 종목</span>
+        <div class="row" style="gap:4px;">
+          <button class="btn btn-sm" id="btnHoldUploadShot" style="background:#EFF6FF; color:#1D4ED8; border-color:#93C5FD; padding:3px 7px; font-size:10.5px; white-space:nowrap;">📷 스샷확인</button>
+          <button class="btn btn-sm btn-primary" id="btnRefreshHoldings" style="padding:3px 7px; font-size:10.5px;">갱신 ↻</button>
+        </div>
       </div>
       <div id="holdingsSummary" style="font-size:12px; color:#475569; margin-bottom:8px;"></div>
       <div id="holdingsContainer">
         <div class="empty-box" style="padding:20px 10px;">
-          등록된 보유 종목이 없습니다.<br>종목 상세 화면에서 <b>[💼 보유등록]</b>을 눌러 매수가를 기록해 보세요.
+          등록된 보유 종목이 없습니다.<br>우측 상단 <b>[📷 스샷확인]</b>으로 캡처를 올리거나 종목 상세에서 <b>[💼 보유]</b>를 눌러 기록해 보세요.
         </div>
       </div>
     </div>
@@ -339,6 +342,7 @@
           <div class="field"><label>추가 물타기 예산 (만원)</label><input type="number" id="inpRecAddMan" value="100" step="50" /></div>
         </div>
         <button class="btn btn-primary btn-full" id="btnCalcRecovery" style="margin-bottom:8px;">🧮 물타기 · 회복 방법 진단하기</button>
+        <button class="btn btn-full" id="btnSaveRecToHold" style="margin-bottom:8px; background:#F5F3FF; color:#5B21B6; border-color:#C4B5FD; font-weight:800; font-size:12px;">💼 이 정보로 내 보유종목에 바로 등록/갱신</button>
         <div id="recoveryResult"></div>
       </div>
     </div>
@@ -689,9 +693,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=58"></script>
-  <script src="engine.js?v=58"></script>
-  <script src="chart.js?v=58"></script>
-  <script src="app.js?v=58"></script>
+  <script src="guides.js?v=59"></script>
+  <script src="engine.js?v=59"></script>
+  <script src="chart.js?v=59"></script>
+  <script src="app.js?v=59"></script>
 </body>
 </html>

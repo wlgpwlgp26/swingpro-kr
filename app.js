@@ -1110,7 +1110,7 @@
     const hSum = document.getElementById("holdingsSummary");
     if (!state.holdings.length) {
       hSum.textContent = "";
-      hBox.innerHTML = `<div class="empty-box" style="padding:20px 10px;">등록된 보유 종목이 없습니다.<br>종목 상세 화면에서 <b>[💼 보유]</b>를 눌러 매수가를 기록해 보세요.</div>`;
+      hBox.innerHTML = `<div class="empty-box" style="padding:20px 10px;">등록된 보유 종목이 없습니다.<br>우측 상단 <b>[📷 스샷확인]</b>으로 캡처를 올리거나 종목 상세에서 <b>[💼 보유]</b>를 눌러 기록해 보세요.</div>`;
     } else {
       let totBuy = 0, totCur = 0;
       hBox.innerHTML = state.holdings.map((h) => {
@@ -1144,7 +1144,8 @@
               ${badge}
               <span>목표 ${Math.round(h.target1).toLocaleString()}</span>
             </div>
-            <div class="row" style="justify-content:flex-end; margin-top:7px;">
+            <div class="row" style="justify-content:flex-end; gap:5px; margin-top:7px;">
+              <button class="btn btn-sm" data-diaghold="${h.code}" style="padding:4px 9px; background:#FEF2F2; color:#B91C1C; border-color:#FECACA;">🩹 물타기·회복진단</button>
               <button class="btn btn-sm" data-closehold="${h.code}" style="padding:4px 10px; background:#FFFBEB; color:#B45309; border-color:#FDE68A;">💰 청산(매도) 기록</button>
             </div>
           </div>`;
@@ -1169,6 +1170,27 @@
           e.stopPropagation();
           const targetH = state.holdings.find((x) => x.code === btn.dataset.closehold);
           if (targetH) openCloseHoldingModal(targetH);
+        });
+      });
+      hBox.querySelectorAll("[data-diaghold]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const targetH = state.holdings.find((x) => x.code === btn.dataset.diaghold);
+          if (!targetH) return;
+          const body = document.getElementById("recoveryBody");
+          const tog = document.getElementById("btnToggleRecovery");
+          if (body && body.style.display === "none") {
+            body.style.display = "block";
+            if (tog) tog.textContent = "접기 ▲";
+          }
+          const sel = document.getElementById("selRecHolding");
+          if (sel) sel.value = targetH.code;
+          document.getElementById("inpRecAvg").value = Math.round(targetH.buyPrice);
+          document.getElementById("inpRecQty").value = Math.round(targetH.qty);
+          document.getElementById("inpRecCur").value = Math.round(targetH.curPrice || targetH.buyPrice);
+          runRecoveryDiagnosis();
+          const card = document.getElementById("recoveryCard");
+          if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
         });
       });
       hBox.querySelectorAll(".hold-card").forEach((el) => {
@@ -1625,7 +1647,7 @@
       lsSave(LS_KEYS.WATCH, state.watchlist);
       renderWatchAndHoldings();
     } finally {
-      btn.disabled = false; btn.textContent = "현재가 갱신 ↻";
+      btn.disabled = false; btn.textContent = "갱신 ↻";
     }
   }
 
@@ -1902,6 +1924,14 @@
     shotInp.addEventListener("change", async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
+      const body = document.getElementById("recoveryBody");
+      const tog = document.getElementById("btnToggleRecovery");
+      if (body && body.style.display === "none") {
+        body.style.display = "block";
+        if (tog) tog.textContent = "접기 ▲";
+      }
+      const recCard = document.getElementById("recoveryCard");
+      if (recCard) recCard.scrollIntoView({ behavior: "smooth", block: "start" });
       shotBtn.disabled = true;
       ocrStatus.style.display = "block";
       ocrStatus.innerHTML = "⏳ 한국어 OCR 엔진 불러오는 중 (최초 1회 몇 초 소요)...";
@@ -1965,6 +1995,61 @@
       } finally {
         shotBtn.disabled = false;
         shotInp.value = "";
+      }
+    });
+  }
+
+  if (document.getElementById("btnHoldUploadShot")) {
+    document.getElementById("btnHoldUploadShot").addEventListener("click", () => {
+      const body = document.getElementById("recoveryBody");
+      const tog = document.getElementById("btnToggleRecovery");
+      if (body && body.style.display === "none") {
+        body.style.display = "block";
+        if (tog) tog.textContent = "접기 ▲";
+      }
+      const inp = document.getElementById("inpRecShot");
+      if (inp) inp.click();
+    });
+  }
+
+  if (document.getElementById("btnSaveRecToHold")) {
+    document.getElementById("btnSaveRecToHold").addEventListener("click", async () => {
+      const sel = document.getElementById("selRecHolding");
+      let code = (sel && sel.value) || "";
+      const avg = Number(document.getElementById("inpRecAvg").value) || 0;
+      const qty = Math.max(1, Math.round(Number(document.getElementById("inpRecQty").value) || 1));
+      const cur = Number(document.getElementById("inpRecCur").value) || avg;
+      if (!code) {
+        const q = (prompt("등록할 종목명 또는 6자리 코드를 입력하세요.") || "").trim();
+        if (!q) return;
+        const found = await window.SwingEngine.searchSingleStock(q);
+        if (!found) { alert(`'${q}' 종목을 찾지 못했습니다.`); return; }
+        code = found.code;
+      }
+      if (avg <= 0) { alert("평단가를 입력해 주세요."); return; }
+      const meta = await window.SwingEngine.fetchBasicMeta(code);
+      const name = (meta && meta.name) || code;
+      const market = (meta && meta.market) || "KOSPI";
+      const curPrice = (meta && meta.closePrice > 0) ? meta.closePrice : cur;
+      const existing = state.holdings.find((h) => h.code === code);
+      const rec = {
+        code, name, market,
+        strategyType: (existing && existing.strategyType) || "스샷등록",
+        buyPrice: Math.round(avg),
+        qty,
+        stopLoss: (existing && existing.stopLoss) || Math.round(curPrice * 0.94),
+        target1: (existing && existing.target1) || Math.round(Math.max(avg * 1.05, curPrice * 1.12)),
+        curPrice: Math.round(curPrice)
+      };
+      const i = state.holdings.findIndex((h) => h.code === code);
+      if (i >= 0) state.holdings[i] = rec; else state.holdings.unshift(rec);
+      lsSave(LS_KEYS.HOLD, state.holdings);
+      renderWatchAndHoldings();
+      applyFilters();
+      if (window.AndroidBridge && window.AndroidBridge.showToast) {
+        window.AndroidBridge.showToast(`${name} 보유종목에 저장 완료!`);
+      } else {
+        alert(`${name} 보유종목에 저장되었습니다.`);
       }
     });
   }
