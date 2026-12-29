@@ -3457,6 +3457,7 @@
     if (!card || !a || !a.rows || !a.ind) return;
     a._lastBt = bt;
     const p = window.SwingEngine.computeChartProbability(a, bt, state.marketRegime);
+    a._lastProb = p;
     const hz = window.SwingEngine.computeHorizonOutlook(a, bt, state.marketRegime, state.kospiRows);
     if (hz && hz.futurePath) {
       chart.forecastPath = hz.futurePath;
@@ -3588,7 +3589,7 @@
   function renderBuySellZoneCard(a, prob) {
     const card = document.getElementById("dBuySellCard");
     if (!card || !a) return;
-    const bz = window.SwingEngine.computeBuySellZone(a, prob, state.marketRegime);
+    const bz = window.SwingEngine.computeBuySellZone(a, prob, state.marketRegime, a._intraday || null);
     const toneStyles = {
       BUY:       { bg: "#FFF1F2", bd: "#FECACA", clr: "#D92B2B" },
       BUY_SOFT:  { bg: "#FFF7ED", bd: "#FED7AA", clr: "#C84B07" },
@@ -3597,6 +3598,37 @@
       SELL:      { bg: "#EEF2FF", bd: "#C7D2FE", clr: "#1E3A8A" }
     };
     const st = toneStyles[bz.tone] || toneStyles.YELLOW;
+    const tp = a.tradePlan || {};
+    const mtfHtml = Array.isArray(bz.mtfChecks) && bz.mtfChecks.length
+      ? `<div style="display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin-bottom:8px;">` +
+        bz.mtfChecks.map((mc) => {
+          const mSt = mc.state === "BULL"
+            ? "background:#DCFCE7; color:#15803D; border:1px solid #BBF7D0;"
+            : mc.state === "BEAR"
+              ? "background:#FEE2E2; color:#B91C1C; border:1px solid #FECACA;"
+              : "background:#F1F5F9; color:#475569; border:1px solid #E2E8F0;";
+          const dot = mc.state === "BULL" ? "●" : mc.state === "BEAR" ? "▲" : "○";
+          return `<div style="${mSt} border-radius:7px; padding:4px 3px; text-align:center; font-size:10px; font-weight:800; line-height:1.25;">${dot} ${mc.label}<br><span style="font-weight:700; font-size:9.3px;">${mc.text}</span></div>`;
+        }).join("") + `</div>`
+      : "";
+    const entryGridHtml = (tp.optimalLimitLow && tp.optimalLimitHigh && tp.breakoutTrigger)
+      ? `<div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px;">
+          <div style="background:#ECFDF5; border:1px solid #A7F3D0; border-radius:8px; padding:6px 8px;">
+            <div style="font-size:10px; font-weight:800; color:#047857; display:flex; justify-content:space-between; align-items:center;">
+              <span>🎯 최적 눌림 지정가</span>
+              ${tp.isChasing ? `<span style="background:#FEF2F2; color:#DC2626; border:1px solid #FECACA; border-radius:4px; padding:0 4px; font-size:9px;">추격+${tp.chaseGapPct}%</span>` : ""}
+            </div>
+            <div style="font-size:12.5px; font-weight:900; color:#065F46; margin-top:2px;">${tp.optimalLimitLow.toLocaleString()}~${tp.optimalLimitHigh.toLocaleString()}원</div>
+          </div>
+          <div style="background:#FFF7ED; border:1px solid #FED7AA; border-radius:8px; padding:6px 8px;">
+            <div style="font-size:10px; font-weight:800; color:#C2410C;">🚀 돌파 확인 타점가</div>
+            <div style="font-size:12.5px; font-weight:900; color:#9A3412; margin-top:2px;">${tp.breakoutTrigger.toLocaleString()}원 <span style="font-size:10px; font-weight:700;">거래량돌파</span></div>
+          </div>
+        </div>`
+      : "";
+    const wallHtml = (tp.overheadWall && tp.overheadWall > 0)
+      ? `<div style="margin-bottom:4px;"><b style="color:${tp.realRR !== null && tp.realRR < 1.35 ? "#DC2626" : "#475569"};">🧱 상단 매물벽·저항:</b> <b>${tp.overheadWall.toLocaleString()}원</b> (+${tp.roomToWallPct}%${tp.realRR !== null ? ` · 실질 손익비 <b style="color:${tp.realRR >= 1.5 ? "#047857" : tp.realRR < 1.35 ? "#DC2626" : "#B45309"};">${tp.realRR}:1</b>` : ""})</div>`
+      : "";
     const pz = a.chartSignals && a.chartSignals.pullbackZone;
     const pzHtml = pz
       ? `<div style="margin-bottom:4px;"><b style="color:#047857;">🛡️ 조정 가능 구간:</b> <b>${pz.bottom.toLocaleString()}원 ~ ${pz.top.toLocaleString()}원</b> (${pz.botPct}% ~ ${pz.topPct}%) · 차트 초록 음영 표시</div>`
@@ -3606,21 +3638,24 @@
         <span>🧭 지금 살 위치 vs 팔 위치 타점 진단</span>
         <span style="font-size:11px; font-weight:800; color:${st.clr};">타점 지수 ${bz.score >= 0 ? "+" : ""}${bz.score}</span>
       </div>
-      <div style="background:${st.bg}; border:1px solid ${st.bd}; border-radius:10px; padding:9px 11px; margin-bottom:9px;">
+      <div style="background:${st.bg}; border:1px solid ${st.bd}; border-radius:10px; padding:9px 11px; margin-bottom:8px;">
         <div style="font-size:14px; font-weight:900; color:${st.clr}; margin-bottom:2px;">${bz.badge}</div>
         <div style="font-size:11.5px; color:#334155; font-weight:600;">${bz.subLabel}</div>
       </div>
+      ${mtfHtml}
       <div style="position:relative; height:10px; border-radius:6px; background:linear-gradient(90deg,#1E64DC 0%,#60A5FA 25%,#FBBF24 50%,#FB923C 75%,#D92B2B 100%); margin:6px 2px 4px 2px;">
         <div style="position:absolute; top:-4px; left:calc(${bz.gaugePct}% - 8px); width:16px; height:16px; border-radius:50%; background:#FFFFFF; border:3px solid #0E2A47; box-shadow:0 1px 4px rgba(0,0,0,0.28);"></div>
       </div>
-      <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:700; color:#64748B; margin-bottom:9px;">
+      <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:700; color:#64748B; margin-bottom:8px;">
         <span style="color:#1E64DC;">매도/회피</span>
         <span>분할익절</span>
         <span>관망</span>
         <span>분할매수</span>
         <span style="color:#D92B2B;">매수적기</span>
       </div>
+      ${entryGridHtml}
       <div style="font-size:11.5px; line-height:1.6; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:8px 10px; color:#1E293B;">
+        ${wallHtml}
         ${pzHtml}
         <div style="margin-bottom:4px;"><b style="color:#D92B2B;">🟢 미보유자:</b> ${bz.forNewBuyer}</div>
         <div><b style="color:#1E64DC;">🔵 보유자:</b> ${bz.forHolder}</div>
@@ -3838,8 +3873,13 @@
     document.getElementById("dStop").textContent = `${tp.stopLoss.toLocaleString()}원 (-${tp.riskPct}%)`;
     document.getElementById("dT1").textContent = `${tp.target1.toLocaleString()}원 (+${tp.target1Pct}%)`;
     document.getElementById("dT2").textContent = `${tp.target2.toLocaleString()}원 (+${tp.target2Pct}%)`;
+    const precisionPlanTxt = (tp.optimalLimitLow && tp.optimalLimitHigh && tp.breakoutTrigger)
+      ? `<br>🎯 <b>2단 정밀 타점:</b> 눌림 지정가 <b style="color:#047857;">${tp.optimalLimitLow.toLocaleString()}~${tp.optimalLimitHigh.toLocaleString()}원</b> · 돌파 확인가 <b style="color:#C2410C;">${tp.breakoutTrigger.toLocaleString()}원</b>` +
+        (tp.overheadWall > 0 && tp.realRR !== null ? ` · 매물벽 실질손익비 <b style="color:${tp.realRR >= 1.5 ? "#047857" : tp.realRR < 1.35 ? "#DC2626" : "#B45309"};">${tp.realRR}:1</b>` : "")
+      : "";
     document.getElementById("dStopBasis").innerHTML = `손절 근거: ${tp.stopBasis}` +
-      (tp.trailingStop ? ` · <b>트레일링 스탑(10일선/2ATR): ${tp.trailingStop.toLocaleString()}원</b>` : "");
+      (tp.trailingStop ? ` · <b>트레일링 스탑(10일선/ATR): ${tp.trailingStop.toLocaleString()}원</b>` : "") +
+      precisionPlanTxt;
     recalcPosition();
 
     // 1년 백테스트 계산 & 표시 (트레일링 분할 vs 고정 1:2)
@@ -4001,19 +4041,30 @@
 
   async function loadOrderBook(code) {
     const area = document.getElementById("dOrderBookArea");
-    area.innerHTML = "실시간 호가 잔량 · 체결강도 조회 중...";
+    area.innerHTML = "실시간 호가 잔량 · 체결강도 · 당일 VWAP 조회 중...";
     const [ob, str] = await Promise.all([
       window.SwingEngine.fetchAskingPrice(code),
       window.SwingEngine.fetchTradeStrength(code)
     ]);
+    if (state.selected && state.selected.meta && state.selected.meta.code !== code) return;
+    if (state.selected && state.selected.meta && state.selected.meta.code === code) {
+      state.selected._intraday = { str, ob };
+      renderBuySellZoneCard(state.selected, state.selected._lastProb || null);
+    }
     let strHtml = "";
     if (str) {
       const sClr = str.strength >= 110 ? "#E11D48" : str.strength <= 90 ? "#2563EB" : "#475569";
       const sLbl = str.strength >= 120 ? "강한 매수 우위" : str.strength >= 100 ? "매수 우위" : str.strength >= 85 ? "매도 우위" : "강한 매도 우위";
+      const vwapHtml = (str.vwap && str.vwap > 0)
+        ? `<div style="font-size:11px; color:#334155; margin-top:3px;">📐 당일 VWAP(평균체결단가): <b>${Math.round(str.vwap).toLocaleString()}원</b> (<b style="color:${str.aboveVwap ? "#047857" : "#DC2626"};">${str.aboveVwap ? "상회" : "하회"} ${str.vwapGapPct >= 0 ? "+" : ""}${str.vwapGapPct}%</b>)</div>`
+        : "";
       strHtml = `
-        <div style="display:flex; justify-content:space-between; align-items:center; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:6px 9px; margin-bottom:8px; font-size:11.5px;">
-          <span>⚡ 당일 체결강도(1분봉 추정): <b style="color:${sClr};">${str.strength.toFixed(1)}%</b> (${sLbl})</span>
-          <span style="color:#64748B;">고저위치 <b>${str.posPct}%</b></span>
+        <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:6px 9px; margin-bottom:8px; font-size:11.5px;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span>⚡ 당일 체결강도(1분봉 추정): <b style="color:${sClr};">${str.strength.toFixed(1)}%</b> (${sLbl})</span>
+            <span style="color:#64748B;">고저위치 <b>${str.posPct}%</b></span>
+          </div>
+          ${vwapHtml}
         </div>`;
     }
     if (!ob || (ob.totalSell === 0 && ob.totalBuy === 0)) {

@@ -1763,26 +1763,62 @@
       const range = Math.max(1e-6, r.high - r.low);
       const upperWick = r.high - Math.max(r.open, r.close);
 
+      // 종목별 변동성(ADR20 · ATR14) 기반 동적 타점 임계치 (대형주·소형주 맞춤 보정)
+      const adrK = Math.max(1.4, Math.min(9.0, (ind.adr20 && ind.adr20[k]) || 3.2));
+      const atrPctK = (ind.atr14 && ind.atr14[k] && r.close > 0)
+        ? Math.max(1.2, Math.min(8.5, (ind.atr14[k] / r.close) * 100))
+        : adrK * 0.85;
+      const boBodyMin = Math.max(1.5, Math.min(4.2, adrK * 0.72));
+      const pbBodyMin = Math.max(1.0, Math.min(2.8, adrK * 0.50));
+      const revBodyMin = Math.max(1.8, Math.min(4.8, adrK * 0.85));
+      const maxDispBo = Math.max(7.5, Math.min(16.0, adrK * 3.1));
+
       if (!holding) {
         if (k - lastSignalIdx < 10) continue; // 직전 청산 후 10봉 쿨다운 (잦은 매매 방지)
 
-        let prevHi20 = 0;
+        let prevHi20 = 0, prevHi60 = 0;
         for (let j = Math.max(0, k - 20); j < k; j++) if (rows[j].high > prevHi20) prevHi20 = rows[j].high;
+        for (let j = Math.max(0, k - 60); j < k - 5; j++) if (rows[j].high > prevHi60) prevHi60 = rows[j].high;
         const ma20Rising = ma20 >= ma20Prev5 * 0.998;
         const macdUp = macdH !== null && macdHPrev !== null ? (macdH > macdHPrev) : true;
 
-        // 1) 진짜 돌파 매수: 20일 신고가 돌파 + 거래량 2.0배+ + 강한 양봉(몸통 2.5%+, 종가강도 65%+) + 과열 아님
-        const isStrongBo = r.close >= prevHi20 * 0.998 && bodyPct >= 2.5 && dcr >= 0.65 && vr >= 2.0
-          && ma20Rising && r.close > ma20 && (!ma60 || ma20 >= ma60 * 0.99) && rsi <= 68 && disp20 <= 12;
+        // 가짜 돌파 · 끝물 추격 차단: 직전 3일 연속 상승 여부 & 직전 5일 응축도 점검
+        let priorUpStreak = 0;
+        for (let m = k - 1; m >= Math.max(1, k - 4); m--) {
+          if (rows[m].close > rows[m - 1].close) priorUpStreak++;
+          else break;
+        }
+        const base5Idx = Math.max(0, k - 6);
+        const prior5dRet = rows[base5Idx].close > 0 ? ((rows[k - 1].close / rows[base5Idx].close) - 1) * 100 : 0;
+        let hi5 = 0, lo5 = Infinity;
+        for (let m = Math.max(0, k - 5); m < k; m++) {
+          if (rows[m].high > hi5) hi5 = rows[m].high;
+          if (rows[m].low > 0 && rows[m].low < lo5) lo5 = rows[m].low;
+        }
+        const prior5dTight = lo5 > 0 && isFinite(lo5) ? (((hi5 - lo5) / lo5) * 100 <= Math.max(11.5, adrK * 3.5)) : true;
+        const notLateChase = priorUpStreak < 3 && prior5dRet <= Math.max(7.5, adrK * 2.4) && prior5dTight;
 
-        // 2) 진짜 눌림 반등: 명확한 정배열(5>20>60) + 20일선 터치 후 강한 양봉 반등 + 건전한 RSI(42~58)
-        const isStrongPb = ma5 > ma20 && ma60 && ma20 > ma60 && ma20Rising
-          && r.low <= ma20 * 1.015 && r.close >= ma20 * 1.005 && bodyPct >= 1.8
-          && dcr >= 0.68 && (vr >= 1.25 || r.close > prev.high) && rsi >= 42 && rsi <= 58;
+        // 눌림 중 거래량 감소(매도세 소진) 확인 + 머리 바로 위(+1.8% 이내) 60일 저항벽 충돌 회피
+        const minPrev3Vr = Math.min(
+          ind.volRatio20[Math.max(0, k - 1)] ?? 1,
+          ind.volRatio20[Math.max(0, k - 2)] ?? 1,
+          ind.volRatio20[Math.max(0, k - 3)] ?? 1
+        );
+        const pullbackVolDry = minPrev3Vr <= 0.92;
+        const blockedBy60Ceiling = prevHi60 > r.close && ((prevHi60 / r.close) - 1) * 100 <= Math.max(1.8, atrPctK * 0.65);
 
-        // 3) 바닥 추세 전환: 20일선 하회하다가 거래량 2.2배+ 강한 양봉으로 돌파 안착 + MACD 상승전환
-        const isReversal = prev.close < ma20 && r.close > ma20 * 1.015 && bodyPct >= 3.0
-          && dcr >= 0.70 && vr >= 2.2 && rsi >= 45 && rsi <= 64 && macdUp && (macdH === null || macdH > 0);
+        // 1) 진짜 돌파 매수: 응축 후 첫 돌파(연속 양봉 추격 제외) + ATR 맞춤 양봉 + 거래량 2.0배+ + 종가강도 68%+
+        const isStrongBo = notLateChase && r.close >= prevHi20 * 0.998 && bodyPct >= boBodyMin && dcr >= 0.68 && vr >= 2.0
+          && ma20Rising && r.close > ma20 && (!ma60 || ma20 >= ma60 * 0.99) && rsi <= 68 && disp20 <= maxDispBo;
+
+        // 2) 진짜 눌림 반등: 정배열(5>20>60) + 조정 중 거래량 감소 확인 + 20일선 지지 양봉 반등 + 상단 저항 여유
+        const isStrongPb = !blockedBy60Ceiling && pullbackVolDry && ma5 > ma20 && ma60 && ma20 > ma60 && ma20Rising
+          && r.low <= ma20 * 1.015 && r.close >= ma20 * 1.005 && bodyPct >= pbBodyMin
+          && dcr >= 0.68 && (vr >= 1.2 || r.close > prev.high) && rsi >= 40 && rsi <= 58;
+
+        // 3) 바닥 추세 전환: 20일선 하회 후 거래량 2.2배+ 맞춤 장대양봉 회복 + MACD 상승전환 + 상단 저항 여유
+        const isReversal = !blockedBy60Ceiling && prev.close < ma20 && r.close > ma20 * 1.012 && bodyPct >= revBodyMin
+          && dcr >= 0.70 && vr >= 2.2 && rsi >= 44 && rsi <= 64 && macdUp && (macdH === null || macdH > 0);
 
         if (isStrongBo || isStrongPb || isReversal) {
           const tag = isStrongBo ? "돌파" : isStrongPb ? "눌림" : "반전";
@@ -1795,7 +1831,7 @@
         } else if (
           // 보유 중이 아니더라도 큰 추세 붕괴(20·60일선 동시 이탈 투매) 시 1회 경고 화살표
           k - lastSignalIdx >= 22 && prev.close >= ma20 && r.close < ma20 * 0.975
-          && (!ma60 || r.close < ma60) && bodyPct <= -3.5 && vr >= 2.0 && dcr <= 0.30
+          && (!ma60 || r.close < ma60) && bodyPct <= -Math.max(2.8, adrK * 0.85) && vr >= 2.0 && dcr <= 0.30
         ) {
           markers.push({ idx: k, type: "SELL", tag: "이탈" });
           lastSignalIdx = k;
@@ -1806,19 +1842,23 @@
         const ddFromPeak = peakPrice > 0 ? ((r.close / peakPrice) - 1) * 100 : 0;
         const heldBars = k - entryIdx;
 
-        // 1) 진짜 손절: 진입가 대비 종가 -7% 이상 하락
-        const isStopLoss = retPct <= -7.0;
+        const stopPctDyn = -Math.max(3.8, Math.min(9.5, atrPctK * 1.85));
+        const tpPctDyn = Math.max(7.5, Math.min(20.0, atrPctK * 3.4));
+        const trailDdDyn = -Math.max(4.0, Math.min(9.5, atrPctK * 1.9));
 
-        // 2) 진짜 고점 익절: +12% 이상 수익 상태에서 과열(RSI 76+ / 이격 18%+) + 음봉/긴윗꼬리, 또는 고점 대비 -7% 트레일링 이탈
-        const isTakeProfit = (retPct >= 12.0 && (
-          ((rsi >= 76 || disp20 >= 18) && (r.close < r.open || (upperWick / range >= 0.55 && dcr < 0.40)))
-          || (ddFromPeak <= -7.0 && r.close < ma5)
+        // 1) 종목 변동성 맞춤 손절
+        const isStopLoss = retPct <= stopPctDyn;
+
+        // 2) 종목 변동성 맞춤 고점 익절 (과열 + 음봉/긴윗꼬리 또는 고점 대비 동적 트레일링 이탈)
+        const isTakeProfit = (retPct >= tpPctDyn && (
+          ((rsi >= 75 || disp20 >= Math.max(13, adrK * 3.8)) && (r.close < r.open || (upperWick / range >= 0.52 && dcr < 0.42)))
+          || (ddFromPeak <= trailDdDyn && r.close < ma5)
         ));
 
-        // 3) 진짜 추세 이탈 매도: 4봉 이상 보유 후 20일선 명확 이탈(2연속 20일선 하회 또는 거래량 동반 장대음봉 이탈)
+        // 3) 추세 이탈 매도: 4봉 이상 보유 후 20일선 명확 이탈
         const isTrendBreak = heldBars >= 4 && (
-          (r.close < ma20 * 0.98 && prev.close < ma20)
-          || (r.close < ma20 * 0.975 && bodyPct <= -2.8 && vr >= 1.4 && dcr <= 0.35)
+          (r.close < ma20 * 0.982 && prev.close < ma20)
+          || (r.close < ma20 * 0.978 && bodyPct <= -Math.max(2.2, adrK * 0.75) && vr >= 1.35 && dcr <= 0.35)
         );
 
         if (isStopLoss || isTakeProfit || isTrendBreak) {
@@ -2366,11 +2406,18 @@
       : isBreakout ? "돌파형" : isPullback ? "눌림목형" : isVcp ? "VCP응축"
       : (stage === 2 && maAlignedShort) ? "추세지속" : "관심종목";
 
-    // 손익비 1:2 / 1:3 + 트레일링 스탑(10일선·2×ATR) 매매 계획
+    const priceAction = analyzePriceAction(rows, ind);
+    const chartSignals = computeChartSignals(rows, ind, priceAction);
+
+    // [정밀 타점 v5.4] ① 종목별 ATR 맞춤 손절폭 + ② 60일 매물벽(POC)·저항 실질 손익비 + ③ 추격 방지 최적 지정가 밴드
+    const atr = ind.atr14[i] ?? close * 0.03;
+    const atrPctNow = close > 0 ? Math.max(1.2, Math.min(8.5, (atr / close) * 100)) : 3.0;
     const entry = (strategyType === "VCP응축" && vcpPivot > close * 1.005 && vcpPivot <= close * 1.045)
       ? roundKrxPrice(vcpPivot) : roundKrxPrice(close);
-    const minStop = entry * 0.92, maxStop = entry * 0.968;
-    const atr = ind.atr14[i] ?? close * 0.03;
+    const maxStopDistRatio = Math.max(0.045, Math.min(0.092, (atrPctNow * 2.05) / 100));
+    const minStopDistRatio = Math.max(0.022, Math.min(0.042, (atrPctNow * 0.88) / 100));
+    const minStop = entry * (1 - maxStopDistRatio);
+    const maxStop = entry * (1 - minStopDistRatio);
     let low5 = Infinity, low10 = Infinity;
     for (let k = Math.max(0, n - 5); k < n; k++) if (rows[k].low < low5) low5 = rows[k].low;
     for (let k = Math.max(0, n - 10); k < n; k++) if (rows[k].low < low10) low10 = rows[k].low;
@@ -2381,7 +2428,7 @@
       [low5 * 0.995, "최근 5일 저점 이탈"],
       [low10 * 0.995, "최근 10일 스윙 저점 이탈"],
       [ma20 * 0.99, "20일선 이탈"],
-      [entry - 1.2 * atr, "1.2×ATR 변동성 기준"]
+      [entry - 1.35 * atr, "1.35×ATR 변동성 기준"]
     ].filter(([p]) => p >= minStop && p <= maxStop);
 
     let stopRaw, stopBasis;
@@ -2389,9 +2436,9 @@
       cands.sort((a, b) => b[0] - a[0]);
       [stopRaw, stopBasis] = cands[0];
     } else {
-      const aStop = entry - 1.5 * atr;
+      const aStop = entry - 1.6 * atr;
       stopRaw = Math.min(maxStop, Math.max(minStop, aStop));
-      stopBasis = stopRaw === minStop ? "오닐·미너비니 최대 손절 (-8%)" : stopRaw === maxStop ? "단기 지지선 (-3.2%)" : "1.5×ATR 기준";
+      stopBasis = `종목 맞춤 변동성(1.6×ATR / -${Math.round((1 - stopRaw / entry) * 1000) / 10}%) 기준`;
     }
     let stopLoss = roundKrxPrice(stopRaw);
     if (stopLoss >= entry) { stopLoss = roundKrxPrice(entry * 0.95); stopBasis = "기본 -5% 손절"; }
@@ -2399,10 +2446,59 @@
     const riskPct = Math.round((risk / entry) * 10000) / 100;
     const target1 = roundKrxPrice(entry + 2 * risk);
     const target2 = roundKrxPrice(entry + 3 * risk);
-    const trailingStop = roundKrxPrice(Math.max(ma10 * 0.99, close - 2 * atr));
+    const trailingStop = roundKrxPrice(Math.max(ma10 * 0.99, close - 1.9 * atr));
 
-    const priceAction = analyzePriceAction(rows, ind);
-    const chartSignals = computeChartSignals(rows, ind, priceAction);
+    // 최근 60봉 가격대별 매물대(16구간) → 머리 위 두꺼운 매물벽 + 핵심 저항선까지 남은 공간(실질 손익비) 계산
+    let vpLo = Infinity, vpHi = 0;
+    const vpStart = Math.max(0, n - 60);
+    for (let k = vpStart; k < n; k++) {
+      if (rows[k].low > 0 && rows[k].low < vpLo) vpLo = rows[k].low;
+      if (rows[k].high > vpHi) vpHi = rows[k].high;
+    }
+    let upperVpWall = 0;
+    if (vpHi > vpLo) {
+      const VB = 16;
+      const vStep = (vpHi - vpLo) / VB;
+      const vBins = new Float64Array(VB);
+      for (let k = vpStart; k < n; k++) {
+        const tpP = (rows[k].high + rows[k].low + rows[k].close) / 3;
+        const bIdx = Math.max(0, Math.min(VB - 1, Math.floor((tpP - vpLo) / vStep)));
+        vBins[bIdx] += (rows[k].volume || 0);
+      }
+      let maxVb = 0;
+      for (let b = 0; b < VB; b++) if (vBins[b] > maxVb) maxVb = vBins[b];
+      for (let b = 0; b < VB; b++) {
+        const centerP = vpLo + (b + 0.5) * vStep;
+        if (centerP > close * 1.008 && vBins[b] >= maxVb * 0.72) {
+          upperVpWall = roundKrxPrice(centerP);
+          break;
+        }
+      }
+    }
+    const resistCandidates = [];
+    if (priceAction && priceAction.resist1 > close * 1.006) resistCandidates.push(priceAction.resist1);
+    if (upperVpWall > close * 1.006) resistCandidates.push(upperVpWall);
+    resistCandidates.sort((a, b) => a - b);
+    const overheadWall = resistCandidates.length ? resistCandidates[0] : 0;
+    const roomToWallPct = overheadWall > 0 ? Math.round(((overheadWall / close) - 1) * 1000) / 10 : null;
+    const realRR = (roomToWallPct !== null && riskPct > 0) ? Math.round((roomToWallPct / riskPct) * 100) / 100 : null;
+
+    // 추격 방지 2단 정밀 타점: ① 최적 눌림 지정가 밴드(5/10일선·기준봉 중심선·조정존 교차) ② 돌파 확인 타점가
+    const pz = chartSignals && chartSignals.pullbackZone;
+    const limitAnchors = [ma5, ma10, cubeMidPrice || 0, pz ? pz.top : 0]
+      .filter((v) => v > close * 0.88 && v <= close * 1.002)
+      .sort((a, b) => b - a);
+    const optimalLimitHigh = limitAnchors.length ? roundKrxPrice(limitAnchors[0]) : roundKrxPrice(close * (1 - Math.min(0.025, atrPctNow * 0.35 / 100)));
+    const optimalLimitLow = roundKrxPrice(Math.min(
+      optimalLimitHigh * 0.985,
+      limitAnchors.length >= 2 ? limitAnchors[Math.min(2, limitAnchors.length - 1)] : (pz ? pz.bottom : ma20)
+    ));
+    let hi20Prev = 0;
+    for (let k = Math.max(0, n - 21); k < n - 1; k++) if (rows[k].high > hi20Prev) hi20Prev = rows[k].high;
+    const rawTrigger = (vcpPivot > close) ? vcpPivot : (overheadWall > 0 ? overheadWall : Math.max(hi20Prev, last.high));
+    const breakoutTrigger = roundKrxPrice(rawTrigger > close ? rawTrigger : close * 1.015);
+    const chaseGapPct = optimalLimitHigh > 0 ? Math.round(((close / optimalLimitHigh) - 1) * 1000) / 10 : 0;
+    const isChasing = chaseGapPct >= Math.max(2.6, (adr20 || 3.0) * 0.82);
 
     return {
       meta: m, rows, ind,
@@ -2430,7 +2526,10 @@
         entryPrice: entry, stopLoss, riskPct,
         target1, target1Pct: Math.round(((target1 / entry) - 1) * 10000) / 100,
         target2, target2Pct: Math.round(((target2 / entry) - 1) * 10000) / 100,
-        trailingStop, stopBasis
+        trailingStop, stopBasis,
+        optimalLimitLow, optimalLimitHigh, breakoutTrigger,
+        chaseGapPct, isChasing,
+        overheadWall, roomToWallPct, realRR
       },
       reasonsPos: pos, reasonsCaut: caut
     };
@@ -2947,21 +3046,29 @@
       const bars = await fetchMinuteBars(code, 1);
       if (!bars || !bars.length) return null;
       const lastDay = bars[bars.length - 1].date.slice(0, 5);
-      let upVol = 0, dnVol = 0, hi = -Infinity, lo = Infinity, cur = 0;
+      let upVol = 0, dnVol = 0, hi = -Infinity, lo = Infinity, cur = 0, pvSum = 0, vSum = 0;
       for (let i = 0; i < bars.length; i++) {
         const b = bars[i];
         if (b.date.slice(0, 5) !== lastDay) continue;
         if (b.high > hi) hi = b.high;
         if (b.low < lo) lo = b.low;
         cur = b.close;
+        const v = b.volume || 0;
+        if (v > 0) {
+          pvSum += ((b.high + b.low + b.close) / 3) * v;
+          vSum += v;
+        }
         const prevC = i > 0 ? bars[i - 1].close : b.open;
-        if (b.close > b.open || (b.close === b.open && b.close >= prevC)) upVol += b.volume;
-        else dnVol += b.volume;
+        if (b.close > b.open || (b.close === b.open && b.close >= prevC)) upVol += v;
+        else dnVol += v;
       }
       if (upVol + dnVol <= 0) return null;
       const strength = dnVol > 0 ? Math.min(500, Math.round((upVol / dnVol) * 1000) / 10) : 200;
       const posPct = hi > lo ? Math.round(((cur - lo) / (hi - lo)) * 100) : 50;
-      return { strength, upVol, dnVol, posPct };
+      const vwap = vSum > 0 ? roundKrxPrice(pvSum / vSum) : roundKrxPrice(cur);
+      const vwapGapPct = vwap > 0 ? Math.round(((cur / vwap) - 1) * 1000) / 10 : 0;
+      const aboveVwap = cur >= vwap * 0.998;
+      return { strength, upVol, dnVol, posPct, vwap, vwapGapPct, aboveVwap };
     } catch (_) {
       return null;
     }
@@ -4300,15 +4407,17 @@
    * 🧭 실시간 매수·매도 타점 위치 판별 (살 위치 / 대기 / 팔 위치)
    * - 점수(-100 ~ +100) + 5단계 신호등 + 미보유자/보유자 맞춤 행동 지침
    */
-  function computeBuySellZone(analysis, prob = null, marketRegime = null) {
+  function computeBuySellZone(analysis, prob = null, marketRegime = null, intraday = null) {
     const cur = analysis.meta.closePrice || 0;
-    const tp = analysis.tradePlan || { entryPrice: cur, stopLoss: Math.round(cur * 0.94), target1: Math.round(cur * 1.12), trailingStop: Math.round(cur * 0.96) };
+    const tp = analysis.tradePlan || { entryPrice: cur, stopLoss: Math.round(cur * 0.94), riskPct: 6, target1: Math.round(cur * 1.12), trailingStop: Math.round(cur * 0.96) };
     const pa = analysis.priceAction || {};
     const rsi = analysis.rsi14 ?? 50;
     const disp20 = analysis.disp20 ?? 0;
     const dcr = analysis.dcr ?? 0.5;
+    const adr = Math.max(1.5, analysis.adr20 || 3.2);
+    const rows = analysis.rows || [];
     const ind = analysis.ind || {};
-    const i = (analysis.rows && analysis.rows.length) ? analysis.rows.length - 1 : 0;
+    const i = rows.length ? rows.length - 1 : 0;
     const ma20 = (ind.ma20 && ind.ma20[i]) ? roundKrxPrice(ind.ma20[i]) : cur;
 
     let score = 0; // -100(강력매도) ~ +100(강력매수)
@@ -4336,14 +4445,41 @@
     if (pa.srBias === "BULL") { score += 10; buyTriggers.push("핵심 지지/저항 돌파"); }
     if (buyTriggers.length) reasons.push(`매수 타점 포착: ${buyTriggers.slice(0, 2).join(" · ")}`);
 
-    // 3) 과열 · 매도/익절 신호 (팔 위치 감점)
+    // 3) 과열 · 연속 양봉 추격 · 매물벽 실질 손익비 · 약세 신호 (정밀 필터 v5.4)
     let isOverheated = false;
+    let blockedByWall = false;
+    let blockedByIntraday = false;
+
+    const overheatDisp = Math.max(13, Math.min(22, Math.round(adr * 4.2)));
     if (rsi >= 75) { score -= 32; isOverheated = true; reasons.push(`RSI ${rsi} 단기 과매수 (익절/추격금지 구간)`); }
     else if (rsi >= 70) { score -= 15; isOverheated = true; reasons.push(`RSI ${rsi} 과열 근접`); }
-    if (disp20 >= 18) { score -= 26; isOverheated = true; reasons.push(`20일선 이격 +${disp20}% 과도한 단기 급등`); }
-    else if (disp20 >= 13) { score -= 12; }
+    if (disp20 >= overheatDisp) { score -= 26; isOverheated = true; reasons.push(`20일선 이격 +${disp20}% 과열 (종목 변동성 기준 초과)`); }
+    else if (disp20 >= overheatDisp * 0.75) { score -= 10; }
 
-    if (dcr < 0.40 && disp20 > 5) { score -= 16; reasons.push(`고점 윗꼬리 매물 출회 (종가강도 ${Math.round(dcr * 100)}%)`); }
+    // 3~4일 연속 상승 추격 차단
+    let upStreak = 0;
+    for (let k = i; k >= Math.max(1, i - 4); k--) {
+      if (rows[k].close > rows[k - 1].close) upStreak++;
+      else break;
+    }
+    const ret4d = (rows.length >= 5 && rows[i - 4].close > 0) ? ((cur / rows[i - 4].close) - 1) * 100 : 0;
+    if (upStreak >= 3 && ret4d >= Math.max(8.5, adr * 2.5)) {
+      score -= 15;
+      reasons.push(`${upStreak}거래일 연속 급등(+${ret4d.toFixed(1)}%) — 추격 매수 주의`);
+    }
+    if (tp.isChasing && tp.chaseGapPct >= 3.0) {
+      score -= 10;
+    }
+
+    // 머리 바로 위 매물벽 · 핵심 저항선 실질 손익비(realRR) 필터
+    const isStrongVolumeBreak = analysis.isBreakout && (analysis.volRatio20 || 1) >= 2.0 && dcr >= 0.70;
+    if (tp.overheadWall > 0 && tp.realRR !== null && tp.realRR < 1.35 && !isStrongVolumeBreak) {
+      score -= 20;
+      blockedByWall = true;
+      reasons.push(`머리 위 매물벽(${tp.overheadWall.toLocaleString()}원, +${tp.roomToWallPct}%) 근접 — 실질 손익비 ${tp.realRR}:1 불리`);
+    }
+
+    if (dcr < 0.40 && disp20 > 4) { score -= 16; reasons.push(`고점 윗꼬리 매물 출회 (종가강도 ${Math.round(dcr * 100)}%)`); }
     if (pa.srBias === "BEAR") { score -= 22; reasons.push(pa.srStatus); }
     for (const c of (pa.candles || [])) {
       if (c.bias === "BEAR") { score -= 14; reasons.push(`약세 캔들: ${c.name}`); break; }
@@ -4352,7 +4488,45 @@
       if (cp.bias === "BEAR") { score -= 16; reasons.push(`하락 패턴: ${cp.name}`); break; }
     }
 
-    // 4) 수급 · 확률 · 시장 레짐 반영
+    // 4) 주봉 · 일봉 · 장중(분봉 VWAP · 체결강도 · 호가) 3중 일치 + 수급 · 레짐 반영
+    const str = intraday && intraday.str;
+    const ob = intraday && intraday.ob;
+    let intraState = "NONE", intraText = "조회중/장마감";
+    if (str) {
+      const obBuyPct = (ob && (ob.totalSell + ob.totalBuy) > 0) ? Math.round((ob.totalBuy / (ob.totalSell + ob.totalBuy)) * 100) : null;
+      if (str.aboveVwap && str.strength >= 102) {
+        intraState = "BULL";
+        intraText = `VWAP↑ · 체결 ${Math.round(str.strength)}%`;
+        score += str.strength >= 118 ? 11 : 7;
+      } else if (str.strength <= 86 || (!str.aboveVwap && str.vwapGapPct <= -1.0)) {
+        intraState = "BEAR";
+        intraText = `${!str.aboveVwap ? "VWAP↓ · " : ""}체결 ${Math.round(str.strength)}%`;
+        score -= 16;
+        blockedByIntraday = true;
+        reasons.push(`장중 수급 약세(${intraText}) — 오후 종가 안착 확인 전 진입 보류`);
+      } else {
+        intraState = "NEUTRAL";
+        intraText = `체결 ${Math.round(str.strength)}%`;
+      }
+      if (obBuyPct !== null && obBuyPct <= 30 && str.strength < 95) {
+        score -= 5;
+      }
+    }
+
+    const dailyBull = analysis.stage === 2 || (cur >= ma20 && analysis.stage !== 4);
+    const wallOk = !blockedByWall;
+    const mtfChecks = [
+      { label: "주봉추세", state: analysis.weeklyBull ? "BULL" : "NEUTRAL", text: analysis.weeklyBull ? "정배열" : "중립/조정" },
+      { label: "일봉구조", state: dailyBull ? "BULL" : "BEAR", text: dailyBull ? "20일선↑" : "약세/이탈" },
+      { label: "장중VWAP", state: intraState === "NONE" ? "NEUTRAL" : intraState, text: intraText },
+      { label: "매물벽여유", state: wallOk ? "BULL" : "BEAR", text: wallOk ? (tp.realRR !== null ? `손익비 ${tp.realRR}:1` : "상단열림") : `+${tp.roomToWallPct}% 저항` }
+    ];
+    const mtfAligned3 = analysis.weeklyBull && dailyBull && intraState === "BULL" && wallOk;
+    if (mtfAligned3) {
+      score += 6;
+      reasons.unshift("⚡ 주봉·일봉·장중 VWAP 3중 일치 + 상단 매물벽 여유 확보");
+    }
+
     if (prob) {
       if (prob.upProb >= 65 && prob.expectedValuePct > 1.2) score += 12;
       else if (prob.upProb <= 42) score -= 18;
@@ -4364,35 +4538,50 @@
     if (marketRegime && marketRegime.signal === "RED") { score -= 14; reasons.push("시장 약세장(RED) 주의"); }
 
     const clamped = Math.max(-100, Math.min(100, Math.round(score)));
-    const gaugePct = Math.round(((clamped + 100) / 200) * 100); // 0%(매도) ~ 100%(매수)
+    const gaugePct = Math.round(((clamped + 100) / 200) * 100);
+
+    const limitBandTxt = (tp.optimalLimitLow && tp.optimalLimitHigh)
+      ? `${tp.optimalLimitLow.toLocaleString()}~${tp.optimalLimitHigh.toLocaleString()}원`
+      : `${ma20.toLocaleString()}원 부근`;
+    const trigTxt = tp.breakoutTrigger ? `${tp.breakoutTrigger.toLocaleString()}원` : (pa.resist1 ? `${pa.resist1.toLocaleString()}원` : "전고점");
 
     let zone = "WAIT_HOLD";
-    let badge = "⏸️ 관망 · 타점 대기";
-    let subLabel = "애매한 중간 위치 — 돌파 또는 눌림 확인 후 진입";
+    let badge = blockedByWall ? "🧱 저항 매물벽 앞 · 돌파/눌림 대기"
+      : blockedByIntraday ? "⏳ 장중 수급 약세 · 오후 종가 확인 대기"
+      : "⏸️ 관망 · 정밀 타점 대기";
+    let subLabel = blockedByWall
+      ? `바로 위 매물벽(${tp.overheadWall.toLocaleString()}원) 대비 손절폭이 커서 지금 진입 시 손익비가 불리합니다`
+      : blockedByIntraday
+        ? "일봉 자리는 나쁘지 않으나 당일 분봉 VWAP·체결강도가 약해 성급한 진입을 보류합니다"
+        : "애매한 중간 위치 — 지정가 눌림 또는 저항 돌파 확인 후 진입";
     let tone = "YELLOW";
-    let forNewBuyer = `지금 추격보다 ${pa.resist1 ? pa.resist1.toLocaleString() + "원 돌파" : "전고점 돌파"} 또는 20일선(${ma20.toLocaleString()}원) 눌림 지지 시 진입 권장`;
+    let forNewBuyer = `지금 추격 금지! <b>눌림 지정가(${limitBandTxt})</b> 분할 대기 또는 <b>${trigTxt} 거래량 돌파</b> 확인 시 진입`;
     let forHolder = `기존 보유자는 손절선(${tp.stopLoss.toLocaleString()}원) · 트레일링(${(tp.trailingStop || ma20).toLocaleString()}원) 지키며 추세 유지`;
 
-    if (clamped >= 38 && !isOverheated) {
+    if (clamped >= 38 && !isOverheated && !blockedByWall && !blockedByIntraday) {
       zone = "STRONG_BUY";
-      badge = "🔥 지금 매수 적기 (살 위치)";
-      subLabel = "추세 · 타점 · 손익비가 모두 겹친 진입 우위 자리";
+      badge = mtfAligned3 ? "🔥 지금 매수 적기 (3중 일치 살 위치)" : "🔥 지금 매수 적기 (살 위치)";
+      subLabel = tp.isChasing
+        ? `추세는 강하나 단기 지지 대비 +${tp.chaseGapPct}% 떠 있으므로 추격보다 분할 지정가 진입 권장`
+        : "추세 · 타점 · 매물벽 여유(실질 손익비)가 모두 검증된 진입 우위 자리";
       tone = "BUY";
-      forNewBuyer = `기준가 ${tp.entryPrice.toLocaleString()}원 부근 1차 분할 매수 적합 (손절 ${tp.stopLoss.toLocaleString()}원 / -${tp.riskPct}% 엄수)`;
-      forHolder = `추세 강화 구간! 손절선을 평단/트레일링(${(tp.trailingStop || ma20).toLocaleString()}원)으로 올리며 보유 및 소액 불타기 검토`;
-    } else if (clamped >= 15 && !isOverheated) {
+      forNewBuyer = tp.isChasing
+        ? `현재가 일괄 추격 대신 <b>1차 30%만 진입 + 나머지 눌림 지정가(${limitBandTxt})</b> 대기 (손절 ${tp.stopLoss.toLocaleString()}원 엄수)`
+        : `기준 타점 <b>${tp.entryPrice.toLocaleString()}원</b> (또는 지정가 ${limitBandTxt}) 분할 매수 적합 · 손절 ${tp.stopLoss.toLocaleString()}원(-${tp.riskPct}%)`;
+      forHolder = `추세 강화 구간! 손절선을 평단/트레일링(${(tp.trailingStop || ma20).toLocaleString()}원)으로 올리며 보유`;
+    } else if (clamped >= 15 && !isOverheated && !blockedByWall) {
       zone = "BUY_SPLIT";
-      badge = "✅ 분할 매수 가능 (초입/눌림)";
-      subLabel = "상승 우위 구간이나 1회 몰빵보다 2~3분할 진입 권장";
+      badge = blockedByIntraday ? "✅ 눌림 분할 대기 (장중 VWAP 회복 확인)" : "✅ 분할 매수 가능 (초입/눌림)";
+      subLabel = "상승 우위 구간이나 1회 몰빵보다 지정가 2~3분할 진입 권장";
       tone = "BUY_SOFT";
-      forNewBuyer = `계획 수량의 30~40%만 1차 분할 진입 후, 거래량 동반 상승 확인 시 나머지 추가`;
+      forNewBuyer = `<b>최적 눌림 지정가(${limitBandTxt})</b>에 2~3분할 걸어두거나, 당일 VWAP·거래량 회복 확인 시 진입`;
       forHolder = `20일선(${ma20.toLocaleString()}원) 지지 유지 중이므로 1차 목표(${tp.target1.toLocaleString()}원)까지 보유`;
     } else if (isOverheated || (clamped <= -15 && clamped > -40 && cur >= ma20)) {
       zone = "TAKE_PROFIT";
       badge = "💰 분할 익절 · 추격 금지 (팔 위치 근접)";
       subLabel = "단기 과열 또는 고점 저항 출회 — 수익 챙길 자리";
       tone = "SELL_SOFT";
-      forNewBuyer = `신규 추격 매수 금지! 최소 5일·20일선(${ma20.toLocaleString()}원)까지 조정을 기다리세요`;
+      forNewBuyer = `신규 추격 매수 금지! 최소 <b>눌림 지정가(${limitBandTxt})</b>까지 조정을 기다리세요`;
       forHolder = `보유 물량의 30~50% 분할 익절로 수익 확정 후, 나머지는 트레일링 스탑(${(tp.trailingStop || ma20).toLocaleString()}원) 대응`;
     } else if (clamped <= -25) {
       zone = "SELL_AVOID";
@@ -4405,6 +4594,7 @@
 
     return {
       zone, score: clamped, gaugePct, badge, subLabel, tone,
+      mtfChecks, mtfAligned3, blockedByWall, blockedByIntraday,
       forNewBuyer, forHolder,
       reasons: reasons.slice(0, 3)
     };
