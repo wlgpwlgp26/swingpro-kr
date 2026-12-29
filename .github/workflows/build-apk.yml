@@ -80,8 +80,8 @@ jobs:
                   applicationId "com.ldhinvest.app"
                   minSdk 24
                   targetSdk 34
-                  versionCode 51
-                  versionName "5.1"
+                  versionCode 55
+                  versionName "5.5"
               }
               buildTypes {
                   debug {
@@ -183,7 +183,7 @@ jobs:
                   ws.setAllowContentAccess(true);
                   ws.setCacheMode(WebSettings.LOAD_DEFAULT);
                   ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/5.1");
+                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/5.5");
 
                   webView.setWebViewClient(new WebViewClient());
                   webView.setWebChromeClient(new WebChromeClient() {
@@ -350,7 +350,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "LDH투자 Android APK (최신 v5.1)"
+          name: "LDH투자 Android APK (최신 v5.5)"
           body: |
             ## LDH투자 안드로이드 설치 파일 (APK)
             - 아래 **`LDH-Invest.apk`** 파일을 눌러 바로 다운로드 후 설치하세요.
