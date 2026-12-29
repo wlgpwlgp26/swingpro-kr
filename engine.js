@@ -1,11 +1,21 @@
 /**
- * SwingPro KR 모바일 독립 스윙 분석 엔진
- * - AndroidBridge.fetchUrl()을 통해 폰에서 네이버 금융 API를 직접 호출 (서버/클라우드 불필요)
- * - 마크 미너비니(8대 조건 + VCP), 스탠 와인스타인(4단계), 윌리엄 오닐(RS + CAN SLIM),
- *   쿨라마기(ADR% + EP), 볼린저 스퀴즈, 일목균형표, RSI/MACD, 외인·기관 수급, 손익비 1:2/1:3 계산
+ * LDH투자(집사줄게) v5.5 — 통합 퀀트 · 스윙 · 세력매집 · 정밀타점 분석 엔진 (engine.js)
+ * ------------------------------------------------------------------------------------
+ * [SECTION 1] 네이티브 브리지(AndroidBridge / Web CORS 폴백) · 캐시 · 공통 유틸리티
+ * [SECTION 2] 네이버 금융 실시간 시세 · 전종목 유니버스 · 재무 · 수급 수집기
+ * [SECTION 3] 기술적 지표(SMA/EMA/BB/일목/RSI/MACD/ATR/ADR) · 주봉 MTF · RS 상대강도
+ * [SECTION 4] 프라이스 액션(캔들/패턴/다우/일목NVE) · 변동성(ATR) 맞춤 매수·매도 화살표
+ * [SECTION 5] 종목 종합 스윙 분석(100점) · 매물벽 실질손익비(realRR) · 2단 정밀 지정가
+ * [SECTION 6] 실시간 선물/호가/거시/뉴스 · 주도섹터(대장·후발주) · 체결강도/VWAP · 컨센서스
+ * [SECTION 7] 1년 스윙 백테스트(트레일링 분할/고정) · 멀티종목 포트폴리오 Walk-Forward 검증
+ * [SECTION 8] 보유종목 어드바이저(물타기/불타기 5대 심사) · 퀀트 시계열 예측(부트스트랩 2,000회·3D 패턴)
+ * [SECTION 9] 실시간 살 위치/팔 위치 타점 진단(3중 MTF) · 특화 스캐너(종가베팅 · 세력매집 · 쌍바닥)
  */
 
 (function () {
+  // ==================================================================
+  // [SECTION 1] 네이티브 브리지 · 인메모리 캐시 · 공통 파싱/수학 유틸리티
+  // ==================================================================
   const _pending = new Map();
   let _reqSeq = 1;
   const _ohlcvCache = new Map();
@@ -130,6 +140,12 @@
     return typeof code === "string" && /^[0-9A-Za-z]{6}$/.test(code.trim());
   }
 
+  function isPreferredStock(code, name) {
+    if (!code || code.length !== 6) return false;
+    if (/우[0-9A-Z]?(\(전환\))?$/.test(name || "")) return true;
+    return !code.endsWith("0");
+  }
+
   function isExcludedStock(code, name, excludePref) {
     if (!isValidKrxCode(code)) return true;
     const up = (name || "").toUpperCase();
@@ -139,11 +155,18 @@
       "KOSEF", "PLUS ", "RISE ", "TIMEFOLIO", "선물", "인버스", "레버리지"
     ];
     if (bad.some((k) => up.includes(k))) return true;
-    if (excludePref) {
-      if (/우[0-9A-Z]?(\(전환\))?$/.test(name)) return true;
-      if (!code.endsWith("0")) return true;
-    }
+    if (excludePref && isPreferredStock(code, name)) return true;
     return false;
+  }
+
+  function tailSma(rows, len, offset = 0, field = "close") {
+    if (!rows) return null;
+    const end = rows.length - offset;
+    const start = end - len;
+    if (start < 0 || len <= 0) return null;
+    let sum = 0;
+    for (let i = start; i < end; i++) sum += (rows[i][field] || 0);
+    return sum / len;
   }
 
   function fmtDateYMD(d) {
@@ -153,9 +176,9 @@
     return `${y}${m}${day}`;
   }
 
-  // ------------------------------------------------------------------
-  // 1. 네이버 금융 데이터 수집
-  // ------------------------------------------------------------------
+  // ==================================================================
+  // [SECTION 2] 네이버 금융 실시간 시세 · 전종목 유니버스 · 재무 · 수급 수집기
+  // ==================================================================
   async function fetchStockUniverse(opts) {
     const markets = opts.markets || ["KOSPI", "KOSDAQ"];
     const topPerMkt = opts.topPerMarket || 100;
@@ -295,33 +318,16 @@
     const close = last.close;
     if (!close || close < 500) return null; // 500원 미만 초저가 왜곡 동전주 제외
 
-    const sma = (len, offset = 0) => {
-      const end = n - offset;
-      const start = end - len;
-      if (start < 0) return null;
-      let s = 0;
-      for (let i = start; i < end; i++) s += rows[i].close;
-      return s / len;
-    };
-    const volSma = (len, offset = 0) => {
-      const end = n - offset;
-      const start = end - len;
-      if (start < 0) return 0;
-      let s = 0;
-      for (let i = start; i < end; i++) s += (rows[i].volume || 0);
-      return s / len;
-    };
-
-    const ma20 = sma(20);
-    const ma20Prev10 = sma(20, 10);
-    const ma60 = sma(60);
-    const ma120 = n >= 120 ? sma(120) : ma60;
-    const ma224 = n >= 224 ? sma(224) : ma120;
+    const ma20 = tailSma(rows, 20);
+    const ma20Prev10 = tailSma(rows, 20, 10);
+    const ma60 = tailSma(rows, 60);
+    const ma120 = n >= 120 ? tailSma(rows, 120) : ma60;
+    const ma224 = n >= 224 ? tailSma(rows, 224) : ma120;
     if (!ma20 || !ma60 || !ma20Prev10) return null;
 
-    const vol5 = volSma(5);
-    const vol20 = volSma(20);
-    const vol60 = volSma(60);
+    const vol5 = tailSma(rows, 5, 0, "volume") || 0;
+    const vol20 = tailSma(rows, 20, 0, "volume") || 0;
+    const vol60 = tailSma(rows, 60, 0, "volume") || 0;
     // 거래정지 직전·유령 호가(20일 평균 거래량 5,000주 미만) 제외 → 가짜 5배 거래량 왜곡 차단
     if (vol20 < 5000) return null;
 
@@ -1094,9 +1100,9 @@
     }
   }
 
-  // ------------------------------------------------------------------
-  // 2. 기술적 지표 계산 (SMA, EMA, BB & Squeeze, Ichimoku, RSI, MACD, ATR, ADR)
-  // ------------------------------------------------------------------
+  // ==================================================================
+  // [SECTION 3] 기술적 지표(SMA/EMA/BB/일목/RSI/MACD/ATR/ADR) · 주봉 MTF · RS
+  // ==================================================================
   function sma(arr, w) {
     const out = new Array(arr.length).fill(null);
     let sum = 0;
@@ -1375,9 +1381,9 @@
     return ratings;
   }
 
-  // ------------------------------------------------------------------
-  // 3. 지수 신호등 & 종목 종합 분석
-  // ------------------------------------------------------------------
+  // ==================================================================
+  // [SECTION 4] 지수 신호등 · 프라이스 액션(캔들/패턴/다우/NVE) · 동적 화살표 시그널
+  // ==================================================================
   function analyzeMarketIndex(name, rows) {
     if (!rows || rows.length < 30) {
       return {
@@ -1908,6 +1914,9 @@
     return out;
   }
 
+  // ==================================================================
+  // [SECTION 5] 종목 종합 스윙 분석(100점) · 매물벽 실질손익비(realRR) · 2단 정밀 지정가
+  // ==================================================================
   function analyzeStock(meta, rows, rsRating = 50, supply = null, fundamental = null, extraCtx = null) {
     const ind = computeIndicators(rows);
     const n = rows.length;
@@ -2535,6 +2544,9 @@
     };
   }
 
+  // ==================================================================
+  // [SECTION 6] 비동기 풀 · 실시간 선물/호가/거시/뉴스 · 주도섹터(대장·후발주)
+  // ==================================================================
   async function runPool(items, concurrency, worker, onProgress, isCancelled) {
     let idx = 0, done = 0;
     const results = new Map();
@@ -2820,6 +2832,9 @@
     return { leaders, followers, others, summary };
   }
 
+  // ==================================================================
+  // [SECTION 7] 약세장 필터 · 1년 스윙 백테스트 · 포트폴리오 Walk-Forward · 체결강도/VWAP
+  // ==================================================================
   /**
    * 지수(코스피/코스닥) 일봉 기반 약세장 필터 맵 생성
    * - true: 20일선 위 또는 (20일>=60일선 && 60일선 위) → 신규 진입 허용
@@ -3259,12 +3274,6 @@
     };
   }
 
-  function isPreferredStock(code, name) {
-    if (!code || code.length !== 6) return false;
-    if (/우[0-9A-Z]?(\(전환\))?$/.test(name || "")) return true;
-    return !code.endsWith("0");
-  }
-
   async function fetchConsensusAndResearch(code, meta = null) {
     const now = Date.now();
     const cached = _consensusCache.get(code);
@@ -3331,6 +3340,9 @@
     }
   }
 
+  // ==================================================================
+  // [SECTION 8] 보유종목 어드바이저(물타기/불타기 5대 심사) · 퀀트 시계열 예측 엔진
+  // ==================================================================
   /**
    * 보유 종목 전용: 물타기(-)/불타기(+) 단일 동적 진단 + 전망·주가예상 + 확실한 근거 기반 행동 지침
    */
@@ -4403,6 +4415,9 @@
     };
   }
 
+  // ==================================================================
+  // [SECTION 9] 실시간 살 위치/팔 위치 타점 진단(3중 MTF) · 특화 스캐너(종가·매집·쌍바닥)
+  // ==================================================================
   /**
    * 🧭 실시간 매수·매도 타점 위치 판별 (살 위치 / 대기 / 팔 위치)
    * - 점수(-100 ~ +100) + 5단계 신호등 + 미보유자/보유자 맞춤 행동 지침
@@ -4661,21 +4676,12 @@
     const close = last.close;
     if (!close || close < 500) return null;
 
-    const sma = (len, offset = 0) => {
-      const end = n - offset;
-      const start = end - len;
-      if (start < 0) return null;
-      let s = 0;
-      for (let i = start; i < end; i++) s += rows[i].close;
-      return s / len;
-    };
-
-    const ma5 = sma(5);
-    const ma20 = sma(20);
-    const ma20Prev5 = sma(20, 5);
-    const ma60 = sma(60);
-    const ma120 = n >= 120 ? sma(120) : ma60;
-    const ma224 = n >= 224 ? sma(224) : ma120;
+    const ma5 = tailSma(rows, 5);
+    const ma20 = tailSma(rows, 20);
+    const ma20Prev5 = tailSma(rows, 20, 5);
+    const ma60 = tailSma(rows, 60);
+    const ma120 = n >= 120 ? tailSma(rows, 120) : ma60;
+    const ma224 = n >= 224 ? tailSma(rows, 224) : ma120;
     if (!ma5 || !ma20 || !ma60 || !ma20Prev5) return null;
 
     // 20일 평균 거래량 3,000주 미만 초저유동성 왜곡 제외
@@ -4810,6 +4816,8 @@
   window.SwingEngine = {
     isWebMode: _isWebMode,
     clearCache,
+    roundKrxPrice,
+    tailSma,
     getIntradayVolumeMultiplier,
     evaluateClosingBet,
     analyzeFallingChannelBottom,

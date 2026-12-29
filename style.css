@@ -1,4 +1,4 @@
-/* SwingPro KR — Luxury White-Tone Premium Financial UI */
+/* LDH투자(집사줄게) v5.5 — MTS Financial UI Design System */
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
@@ -1205,7 +1205,7 @@ body.dark .hud-bar { background: #1B2740; color: #CBD5E1; border-color: #2B3B59;
 body.dark .nav-btn.active { color: #60A5FA; }
 
 /* =====================================================================
-   🏦 한국투자증권 (한투 MTS) 디자인 시스템 오버라이드 (v2.4)
+   🏦 LDH투자 MTS 디자인 시스템 (v5.5)
    - 브랜드 딥 네이비(#0E2A47) + 시그니처 오렌지골드(#F26D21) + 클린 플랫 화이트
    ===================================================================== */
 :root {
@@ -1224,7 +1224,7 @@ body {
   color: #191F28;
 }
 
-/* 1. 한투 MTS 딥 네이비 상단 헤더 */
+/* 1. LDH투자 MTS 딥 네이비 상단 헤더 */
 .app-header {
   background: linear-gradient(135deg, #0B223B 0%, #13365B 100%) !important;
   border-bottom: 1px solid #091B30 !important;
@@ -1279,7 +1279,7 @@ body {
   background: rgba(255, 255, 255, 0.24);
 }
 
-/* 2. 한투 MTS 플랫 화이트 카드 & 시세 컬러 */
+/* 2. LDH투자 MTS 플랫 화이트 카드 & 시세 컬러 */
 .card {
   border-radius: 12px;
   border: 1px solid var(--kis-line);
@@ -1312,7 +1312,7 @@ body {
 }
 .idx-val { color: var(--kis-navy); font-size: 14.5px; }
 
-/* 3. 한투 시그니처 버튼 & 진행 바 */
+/* 3. LDH투자 시그니처 버튼 & 진행 바 */
 .btn-primary {
   background: linear-gradient(135deg, #0E2A47 0%, #163B63 100%) !important;
   color: #FFFFFF !important;
@@ -1322,12 +1322,6 @@ body {
 .btn-primary:disabled {
   background: #CBD5E1 !important;
   box-shadow: none !important;
-}
-#btnQuickRadar {
-  background: linear-gradient(135deg, #F26D21 0%, #E0580C 100%) !important;
-  color: #FFFFFF !important;
-  border: none !important;
-  box-shadow: 0 3px 9px rgba(242, 109, 33, 0.26);
 }
 .prog-bar {
   background: linear-gradient(90deg, #0E2A47, #F26D21) !important;
@@ -1351,7 +1345,7 @@ input[type="range"] {
   border-color: var(--kis-orange);
 }
 
-/* 4. 한투 MTS 언더라인 세그먼트 탭 (종목 상세 3단 서브탭 & 프리셋) */
+/* 4. LDH투자 MTS 언더라인 세그먼트 탭 (종목 상세 3단 서브탭 & 프리셋) */
 .detail-subtabs {
   background: #FFFFFF;
   border: 1px solid var(--kis-line);
@@ -1416,7 +1410,7 @@ input[type="range"] {
   border-left: 3.5px solid var(--kis-orange) !important;
 }
 
-/* 6. 한투 MTS 하단 6탭 도크 (상단 오렌지 액티브 인디케이터) */
+/* 6. LDH투자 MTS 하단 6탭 도크 (상단 오렌지 액티브 인디케이터) */
 .bottom-nav {
   background: #FFFFFF !important;
   border-top: 1px solid #DDE2EA !important;
@@ -1442,7 +1436,7 @@ input[type="range"] {
   background: var(--kis-orange);
 }
 
-/* 7. 한투 MTS 다크 모드 일관성 보강 */
+/* 7. LDH투자 MTS 다크 모드 일관성 보강 */
 body.dark {
   background: #0A1220;
 }

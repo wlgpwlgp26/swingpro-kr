@@ -1,12 +1,19 @@
 /**
- * 집사러가자 v10.0 모바일 UI 컨트롤러
- * - localStorage 영구 저장 (스캔 요약, 관심종목, 보유종목, 설정, 투자원금)
- * - 실시간 강제 새로고침 (장중 캐시 초기화)
- * - 주도 업종/테마 TOP 6, 글로벌 지표(환율·나스닥·S&P500·반도체), 증시 뉴스 & 종목별 뉴스
- * - MTS 차트 (전체화면 · 미래구름 · 분봉 VWAP · 백테스트 화살표 · 피보나치 · 분봉 드롭다운)
- * - ⭐ 관심종목 & 💼 보유종목 손절/목표가 진행률 추적
+ * LDH투자(집사줄게) v5.5 — 통합 MTS 모바일 UI & 상태 컨트롤러 (app.js)
+ * ------------------------------------------------------------------------------------
+ * [SECTION 1] 영구 저장소(localStorage) 스키마 · 전역 상태(state) · 설정/스냅샷 관리
+ * [SECTION 2] 6탭 내비게이션 · 안드로이드 뒤로가기 · 기법 가이드 · 백업/복원/API 진단
+ * [SECTION 3] 시장 신호등(코스피·코스닥·선물) · 주도 섹터(대장/후발주) · 글로벌 지표/뉴스
+ * [SECTION 4] 관심종목(폴더 관리) · 보유종목(물타기/불타기 5대 진단) · 매매일지 · 성적표
+ * [SECTION 5] 손실 계좌 회복 진단기 · 증권사 스크린샷 한국어 OCR(Tesseract.js) 판독기
+ * [SECTION 6] 개별 종목 즉시 검색 · 통합 스캐너(스윙 · 종가베팅 · 전종목 세력매집 · 쌍바닥)
+ * [SECTION 7] 추천 탭 프리셋/상세 필터 · 포트폴리오 백테스트 · 1:1 종목 비교 모달
+ * [SECTION 8] 종목 상세 분석(퀀트 예측 · 3중 MTF 타점 · 프라이스액션 · 수급 · 호가/VWAP · 차트)
  */
 (function () {
+  // ==================================================================
+  // [SECTION 1] 영구 저장소(localStorage) 스키마 · 전역 상태 · 설정/스냅샷
+  // ==================================================================
   const LS_KEYS = {
     WATCH: "jib_watchlist_v1",
     WATCH_FOLDERS: "jib_watch_folders_v1",
@@ -16,7 +23,8 @@
     SCAN: "jib_last_scan_v1",
     WHALE: "jib_whale_scan_v1",
     DB: "jib_db_scan_v1",
-    PREFS: "jib_prefs_v1"
+    PREFS: "jib_prefs_v1",
+    DARK: "jib_dark_v1"
   };
 
   function lsLoad(key, fallback) {
@@ -159,9 +167,9 @@
     else window.open(url, "_blank");
   }
 
-  // ------------------------------------------------------------------
-  // 탭 전환 & 안드로이드 뒤로가기 처리
-  // ------------------------------------------------------------------
+  // ==================================================================
+  // [SECTION 2] 6탭 내비게이션 · 안드로이드 뒤로가기 · 기법 가이드 · 백업/복원
+  // ==================================================================
   function switchTab(tab) {
     // 전체화면 차트 닫기
     const cc = document.getElementById("chartCardBox");
@@ -279,11 +287,14 @@
   // 💾 데이터 백업 / 📂 복원 / 🩺 API 상태 진단
   document.getElementById("btnBackupData").addEventListener("click", () => {
     const payload = JSON.stringify({
-      app: "swingpro-kr",
+      app: "ldh-invest",
+      version: "5.5",
       exportedAt: new Date().toISOString(),
       watchlist: state.watchlist,
+      watchFolders: state.watchFolders,
       holdings: state.holdings,
       journal: state.journal,
+      pickLog: state.pickLog,
       prefs: state.prefs
     });
     if (window.AndroidBridge && window.AndroidBridge.shareText) {
@@ -299,7 +310,7 @@
     document.getElementById("modalTitle").textContent = "📂 데이터 복원 (백업 JSON 붙여넣기)";
     document.getElementById("modalBody").innerHTML = `
       <p class="g-meta">이전에 [💾 데이터 백업]으로 복사해 둔 JSON 텍스트를 아래에 붙여넣고 복원 버튼을 누르세요.</p>
-      <textarea id="txtRestoreJson" rows="6" style="width:100%; border:1px solid #CBD5E1; border-radius:8px; padding:8px; font-size:11.5px; box-sizing:border-box;" placeholder='{"app":"swingpro-kr",...}'></textarea>
+      <textarea id="txtRestoreJson" rows="6" style="width:100%; border:1px solid #CBD5E1; border-radius:8px; padding:8px; font-size:11.5px; box-sizing:border-box;" placeholder='{"app":"ldh-invest",...}'></textarea>
       <button class="btn btn-primary btn-full" id="btnConfirmRestore" style="margin-top:8px;">✅ 복원 실행하기</button>
     `;
     document.getElementById("guideModal").classList.add("open");
@@ -307,13 +318,18 @@
       try {
         const obj = JSON.parse(document.getElementById("txtRestoreJson").value.trim());
         if (!obj || typeof obj !== "object") throw new Error("유효한 JSON이 아닙니다.");
+        if (Array.isArray(obj.watchFolders) && obj.watchFolders.length) {
+          state.watchFolders = obj.watchFolders.includes("기본") ? obj.watchFolders : ["기본", ...obj.watchFolders];
+          lsSave(LS_KEYS.WATCH_FOLDERS, state.watchFolders);
+        }
         if (Array.isArray(obj.watchlist)) { state.watchlist = obj.watchlist; lsSave(LS_KEYS.WATCH, state.watchlist); }
         if (Array.isArray(obj.holdings)) { state.holdings = obj.holdings; lsSave(LS_KEYS.HOLD, state.holdings); }
         if (Array.isArray(obj.journal)) { state.journal = obj.journal; lsSave(LS_KEYS.JOURNAL, state.journal); }
+        if (Array.isArray(obj.pickLog)) { state.pickLog = obj.pickLog; lsSave(LS_KEYS.PICK_LOG, state.pickLog); renderPickLog(); }
         if (obj.prefs && typeof obj.prefs === "object") { state.prefs = { ...state.prefs, ...obj.prefs }; lsSave(LS_KEYS.PREFS, state.prefs); restorePrefs(); }
         renderWatchAndHoldings();
         document.getElementById("guideModal").classList.remove("open");
-        alert(`복원 완료! (보유 ${state.holdings.length} / 관심 ${state.watchlist.length} / 일지 ${state.journal.length}건)`);
+        alert(`복원 완료! (보유 ${state.holdings.length} / 관심 ${state.watchlist.length} / 폴더 ${state.watchFolders.length} / 일지 ${state.journal.length}건)`);
       } catch (e) {
         alert("복원 실패: 올바른 백업 JSON 형식이 아닙니다. (" + e.message + ")");
       }
@@ -330,9 +346,9 @@
     ).join("<br>");
   });
 
-  // ------------------------------------------------------------------
-  // 지수 · 선물 신호등 (1줄 3열) + 터치 시 수급 팝업
-  // ------------------------------------------------------------------
+  // ==================================================================
+  // [SECTION 3] 시장 신호등(코스피·코스닥·선물) · 주도 섹터 · 글로벌 지표/뉴스
+  // ==================================================================
   async function refreshMarketSignals() {
     const renderCard = (elId, shortName, sig, extraMeta = "") => {
       const el = document.getElementById(elId);
@@ -626,14 +642,10 @@
               if (!rows || rows.length < 25) return;
               const n = rows.length;
               const cur = rows[n - 1].close;
-              const sma = (len) => {
-                if (n < len) return null;
-                let s = 0; for (let i = n - len; i < n; i++) s += rows[i].close;
-                return s / len;
-              };
-              const ma5 = sma(5), ma20 = sma(20), ma60 = sma(60);
-              let v20 = 0; for (let i = n - 21; i < n - 1; i++) v20 += (rows[i].volume || 0);
-              v20 /= 20;
+              const ma5 = window.SwingEngine.tailSma(rows, 5);
+              const ma20 = window.SwingEngine.tailSma(rows, 20);
+              const ma60 = window.SwingEngine.tailSma(rows, 60);
+              const v20 = window.SwingEngine.tailSma(rows, 20, 1, "volume") || 0;
               const vr = v20 > 0 ? (rows[n - 1].volume || 0) / v20 : 1;
               let hi20 = 0; for (let i = n - 21; i < n - 1; i++) if (rows[i].high > hi20) hi20 = rows[i].high;
               const tags = [];
@@ -744,9 +756,9 @@
     }
   });
 
-  // ------------------------------------------------------------------
-  // ⭐ 관심종목 & 💼 보유종목 관리
-  // ------------------------------------------------------------------
+  // ==================================================================
+  // [SECTION 4] 관심종목(폴더 관리) · 보유종목(물타기/불타기 진단) · 일지 · 성적표
+  // ==================================================================
   function isWatched(code) {
     return state.watchlist.some((w) => w.code === code);
   }
@@ -1652,6 +1664,9 @@
   }
 
   // 🩹 손실 계좌 회복 · 물타기 진단기
+  // ==================================================================
+  // [SECTION 5] 손실 계좌 회복 진단기 · 증권사 스크린샷 한국어 OCR 판독기
+  // ==================================================================
   function syncRecoveryHoldings() {
     const sel = document.getElementById("selRecHolding");
     const badge = document.getElementById("recLossBadge");
@@ -2089,9 +2104,9 @@
     });
   }
 
-  // ------------------------------------------------------------------
-  // 개별 종목 즉시 분석 (검색 또는 코드로 바로 열기)
-  // ------------------------------------------------------------------
+  // ==================================================================
+  // [SECTION 6] 개별 종목 즉시 검색 · 통합 스캐너(스윙 · 종가베팅 · 세력매집 · 쌍바닥)
+  // ==================================================================
   async function openStockByCode(code) {
     const cached = state.byCode.get(code);
     if (cached && !cached.isSnapshot && cached.rows && cached.rows.length) {
@@ -2377,94 +2392,13 @@
     state.whaleCancelled = true;
   });
 
-  // ⚡ 장중 5초 급등·돌파 퀵 레이더 (거래량/상승/주도섹터 상위 35종목 초고속 스캔)
-  async function startQuickRadar() {
-    if (state.scanning) return;
-    state.scanning = true;
-    state.cancelled = false;
-    document.getElementById("btnScan").disabled = true;
-    const qBtn = document.getElementById("btnQuickRadar");
-    if (qBtn) qBtn.disabled = true;
-    document.getElementById("btnStop").style.display = "inline-block";
-    try {
-      setProgress(10, "⚡ 5초 퀵 레이더: 거래량·주도섹터 상위 종목 수집 중...");
-      if (!state.sectorData.industries.length && !state.sectorData.themes.length) {
-        try { state.sectorData = await window.SwingEngine.fetchLeadingSectors(); renderSectors(); } catch (_) {}
-      }
-      const { extraStocks } = await buildLeadingSectorMap();
-      const univ = await window.SwingEngine.fetchStockUniverse({
-        markets: ["KOSPI", "KOSDAQ"], topPerMarket: 25,
-        minMarketCapEok: 500, minTradingValueEok: 100, excludePreferred: true, extraStocks
-      });
-      const top35 = univ.slice(0, 35);
-      const metaMap = new Map(top35.map((m) => [m.code, m]));
-      const ohlcvMap = await window.SwingEngine.runPool(
-        top35.map((m) => m.code), 10,
-        async (code) => {
-          const r = await window.SwingEngine.fetchOhlcv(code, 300);
-          return r && r.length >= 30 ? r : null;
-        },
-        (done, total) => setProgress(15 + Math.round((done / total) * 60), `⚡ 퀵 레이더 분석 (${done}/${total})`),
-        () => state.cancelled
-      );
-      if (state.cancelled) { setProgress(0, "중지됨"); return; }
-      const rsMap = window.SwingEngine.computeUniverseRsRatings(ohlcvMap);
-      const prelim = [];
-      for (const [code, rows] of ohlcvMap.entries()) {
-        prelim.push(window.SwingEngine.analyzeStock(metaMap.get(code), rows, rsMap.get(code) || 50, null, null, {
-          leadingSector: state.leadingSectorMap.get(code) || null
-        }));
-      }
-      prelim.sort((a, b) => b.totalScore - a.totalScore);
-      const top15 = prelim.slice(0, 15).map((x) => x.meta.code);
-      const enrichMap = await window.SwingEngine.runPool(
-        top15, 8,
-        async (code) => {
-          const [sup, fnd] = await Promise.all([
-            window.SwingEngine.fetchSupplyDemand(code),
-            window.SwingEngine.fetchFundamentals(code)
-          ]);
-          return { sup, fnd };
-        },
-        (done, total) => setProgress(78 + Math.round((done / total) * 20), `⚡ 상위 수급 보강 (${done}/${total})`),
-        () => state.cancelled
-      );
-      const finalResults = prelim.map((item) => {
-        const extra = enrichMap.get(item.meta.code);
-        return extra ? window.SwingEngine.analyzeStock(item.meta, item.rows, rsMap.get(item.meta.code) || 50, extra.sup, extra.fnd, { leadingSector: state.leadingSectorMap.get(item.meta.code) || null }) : item;
-      });
-      finalResults.sort((a, b) => b.totalScore - a.totalScore);
-      state.allResults = finalResults;
-      state.byCode = new Map(finalResults.map((x) => [x.meta.code, x]));
-      saveScanSnapshot(finalResults);
-      applyFilters();
-      setProgress(100, `⚡ 퀵 레이더 완료! (${finalResults.length}종목)`);
-      switchTab("list");
-    } catch (e) {
-      alert("퀵 레이더 오류: " + e.message);
-      setProgress(0, "오류 발생");
-    } finally {
-      state.scanning = false;
-      document.getElementById("btnScan").disabled = false;
-      if (qBtn) qBtn.disabled = false;
-      document.getElementById("btnStop").style.display = "none";
-    }
-  }
-  if (document.getElementById("btnQuickRadar")) {
-    document.getElementById("btnQuickRadar").addEventListener("click", startQuickRadar);
-  }
-
-  // 🌆 종가베팅 (15:00~15:20) 전용 원클릭 스캐너
+  // 🌆 종가베팅 (15:00~15:20) 전용 스캐너
   async function startClosingBetScan() {
     if (state.scanning) return;
     window.SwingEngine.clearCache();
     state.scanning = true;
     state.cancelled = false;
     document.getElementById("btnScan").disabled = true;
-    const qBtn = document.getElementById("btnQuickRadar");
-    const cbBtn = document.getElementById("btnClosingBet");
-    if (qBtn) qBtn.disabled = true;
-    if (cbBtn) cbBtn.disabled = true;
     document.getElementById("btnStop").style.display = "inline-block";
 
     try {
@@ -2563,13 +2497,8 @@
     } finally {
       state.scanning = false;
       document.getElementById("btnScan").disabled = false;
-      if (qBtn) qBtn.disabled = false;
-      if (cbBtn) cbBtn.disabled = false;
       document.getElementById("btnStop").style.display = "none";
     }
-  }
-  if (document.getElementById("btnClosingBet")) {
-    document.getElementById("btnClosingBet").addEventListener("click", startClosingBetScan);
   }
 
   // ------------------------------------------------------------------
@@ -2949,9 +2878,9 @@
     });
   }
 
-  // ------------------------------------------------------------------
-  // 실시간 필터 & 추천 리스트 렌더링 (⭐ 즐겨찾기 버튼 포함)
-  // ------------------------------------------------------------------
+  // ==================================================================
+  // [SECTION 7] 추천 탭 프리셋/상세 필터 · 포트폴리오 백테스트 · 1:1 종목 비교
+  // ==================================================================
   document.getElementById("btnToggleFilter").addEventListener("click", (e) => {
     const body = document.getElementById("filterBody");
     const open = body.style.display !== "none";
@@ -3449,9 +3378,9 @@
     });
   }
 
-  // ------------------------------------------------------------------
-  // 상세 진단 · 백테스트 · 종목별 뉴스 · 차트
-  // ------------------------------------------------------------------
+  // ==================================================================
+  // [SECTION 8] 종목 상세 분석(퀀트 예측 · 3중 MTF 타점 · 백테스트 · 호가/VWAP · 차트)
+  // ==================================================================
   function renderDetailProbability(a, bt) {
     const card = document.getElementById("dProbCard");
     if (!card || !a || !a.rows || !a.ind) return;
@@ -3505,7 +3434,7 @@
         }).join("") + `</div><div style="font-size:10px; margin-top:4px; color:#5B21B6; font-weight:700;">4축 일치도: 강세 ${cv.bullHits}/4 · 약세 ${cv.bearHits}/4 · 신뢰도 <b>${cv.confidence}</b> (보정 ${cv.totalAdj >= 0 ? "+" : ""}${cv.totalAdj}%p)</div>${saHtml}${mbHtml}${nsHtml}` : "";
       const quantHtml = q ? `
         <div style="background:#F5F3FF; border:1px solid #DDD6FE; border-radius:8px; padding:6px 9px; font-size:11px; color:#4C1D95; margin-bottom:8px; line-height:1.5;">
-          <b>🔬 퀀트 정밀 교차검증 v4.3 (${q.horizonDays}거래일)</b><br>
+          <b>🔬 퀀트 정밀 교차검증 (${q.horizonDays}거래일)</b><br>
           ${q.pattern
             ? `• <b>3D 유사차트 TOP ${q.pattern.count}</b> (가격·거래량·RSI ${q.pattern.avgSimPct}%): 상승 <b>${q.pattern.upProb}%</b> · ${q.pattern.p20 >= 0 ? "+" : ""}${q.pattern.p20}% ~ ${q.pattern.p80 >= 0 ? "+" : ""}${q.pattern.p80}%<br>`
             : `• 3D 유사차트: 일치 표본 부족 (부트스트랩 단독)<br>`}
@@ -4104,10 +4033,10 @@
   function applyDarkMode(isDark) {
     document.body.classList.toggle("dark", !!isDark);
     if (btnDark) btnDark.textContent = isDark ? "☀️" : "🌙";
-    lsSave("jib_dark_v1", !!isDark);
+    lsSave(LS_KEYS.DARK, !!isDark);
     if (state.selected) setTimeout(() => chart.draw(), 30);
   }
-  applyDarkMode(lsLoad("jib_dark_v1", false));
+  applyDarkMode(lsLoad(LS_KEYS.DARK, false));
   if (btnDark) {
     btnDark.addEventListener("click", () => applyDarkMode(!document.body.classList.contains("dark")));
   }
