@@ -1,5 +1,5 @@
 /**
- * LDH투자(집사줄게) v5.5 — MTS 인터랙티브 캔들차트 렌더러 (chart.js)
+ * LDH투자(집사줄게) v5.6 — MTS 인터랙티브 캔들차트 렌더러 (chart.js)
  * ------------------------------------------------------------------------------------
  * - 터치 UX: 가로 스와이프 = 차트 이동 / 세로 스크롤 = 페이지 이동 / 핀치 줌 / 십자선(Crosshair)
  * - 기본 추세 오버레이: 5·10·20·60·120·224 이동평균선, 볼린저밴드, 일목균형표 미래 26봉 선행 구름대
@@ -595,12 +595,13 @@
         }
       }
 
-      // 6) 매수·손절·목표가 타점선 (보유종목이면 내가 설정한 손절/목표가 우선 연동!)
+      // 6) 매수·손절·목표가·메이저평단 타점선 (보유종목이면 내가 설정한 손절/목표가 우선 연동!)
       if (this.showLevels && (this.myBuyPrice || (this.tradePlan && this.timeframe === "day"))) {
         const tp = this.tradePlan;
         const levels = this.myBuyPrice
           ? [
               ...(this.myTarget1 ? [[this.myTarget1, "#059669", [4, 3], "내목표"]] : []),
+              ...(tp && tp.majorAvgPrice > 0 && this.timeframe === "day" ? [[tp.majorAvgPrice, "#6D28D9", [5, 3], "메이저평단"]] : []),
               ...(tp && tp.trailingStop ? [[tp.trailingStop, "#0891B2", [3, 2], "트레일"]] : []),
               ...(this.myStopLoss ? [[this.myStopLoss, "#E11D48", [4, 3], "내손절"]] : [])
             ]
@@ -608,6 +609,7 @@
               [tp.target2, "#047857", [2, 3], "2차"],
               [tp.target1, "#059669", [4, 3], "1차"],
               [tp.entryPrice, "#D97706", [5, 2], "진입"],
+              ...(tp.majorAvgPrice > 0 ? [[tp.majorAvgPrice, "#6D28D9", [5, 3], "메이저평단"]] : []),
               ...(tp.trailingStop ? [[tp.trailingStop, "#0891B2", [3, 2], "트레일"]] : []),
               [tp.stopLoss, "#E11D48", [4, 3], "손절"]
             ];
@@ -619,8 +621,9 @@
           ctx.setLineDash(dash);
           ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
           ctx.setLineDash([]);
+          const tagW = tag.length >= 4 ? 46 : 34;
           ctx.fillStyle = "rgba(255,255,255,0.92)";
-          ctx.fillRect(padL + plotW - 36, y - 10, 34, 10);
+          ctx.fillRect(padL + plotW - (tagW + 2), y - 10, tagW, 10);
           ctx.fillStyle = clr;
           ctx.font = "bold 9px sans-serif";
           ctx.textAlign = "right";

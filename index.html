@@ -9,14 +9,14 @@
   <meta property="og:title" content="LDH투자(집사줄게)" />
   <meta property="og:description" content="국내 주식 스윙 · 종가베팅 · 세력 매집 · 쌍바닥 분석 앱" />
   <meta property="og:image" content="https://wlgpwlgp26.github.io/swingpro-kr/og-thumb.png" />
-  <link rel="stylesheet" href="style.css?v=61" />
+  <link rel="stylesheet" href="style.css?v=62" />
 </head>
 <body>
   <!-- LDH투자 MTS 스타일 딥 네이비 상단 헤더 -->
   <header class="app-header">
     <div class="row" style="gap:7px;">
       <span class="kis-brand"><span class="kis-mark">LDH</span>LDH투자</span>
-      <span class="ver-pill">v5.5</span>
+      <span class="ver-pill">v5.6</span>
       <span id="hdrDateText">실시간</span>
     </div>
     <div class="row" style="gap:5px;">
@@ -295,18 +295,42 @@
 
   <!-- TAB 3: ⭐ 관심종목 & 💼 내 보유 스윙 추적 -->
   <section id="page-watch" class="page">
+    <!-- 🔔 휴대폰 상단 실시간 푸시·진동 타점 알리미 -->
+    <div class="card" id="pushAlertCard" style="border-color:#BFDBFE; padding:10px 12px;">
+      <div class="row" style="justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+        <div style="font-size:12.5px; font-weight:800; color:#0E2A47; display:flex; align-items:center; gap:5px;">
+          <span>🔔 상단 푸시·진동 타점 감시</span>
+          <span id="alertMonitorBadge" class="tag" style="font-size:10px; padding:1px 6px; background:#F1F5F9; color:#64748B;">꺼짐</span>
+        </div>
+        <div class="row" style="gap:4px;">
+          <select id="selAlertInterval" style="padding:3px 6px; font-size:11px; border-radius:6px; border:1px solid #CBD5E1; font-weight:700;">
+            <option value="60">1분 주기</option>
+            <option value="180">3분 주기</option>
+            <option value="300">5분 주기</option>
+          </select>
+          <button class="btn btn-sm" id="btnTestPushAlert" style="padding:3px 7px; font-size:10.5px;">테스트</button>
+          <button class="btn btn-sm btn-primary" id="btnToggleAlertMonitor" style="padding:3px 9px; font-size:10.5px;">감시 켜기</button>
+        </div>
+      </div>
+      <div id="alertMonitorStatus" style="font-size:11px; color:#64748B; margin-top:5px; line-height:1.45;">
+        관심종목(눌림 지정가·돌파 타점·감시가) 및 보유종목(손절선·1/2차 목표가) 도달 시 휴대폰 상단 알림+진동으로 즉시 알려줍니다.
+      </div>
+    </div>
+
     <div class="card">
       <div class="card-title">
         <span>💼 내 보유 스윙 종목</span>
         <div class="row" style="gap:4px;">
-          <button class="btn btn-sm" id="btnHoldUploadShot" style="background:#EFF6FF; color:#1D4ED8; border-color:#93C5FD; padding:3px 7px; font-size:10.5px; white-space:nowrap;">📷 스샷확인</button>
+          <button class="btn btn-sm" id="btnPortfolioRestructure" style="background:#FEF2F2; color:#B91C1C; border-color:#FECACA; padding:3px 7px; font-size:10.5px; white-space:nowrap;">🩺 전체진단</button>
+          <button class="btn btn-sm" id="btnHoldUploadShot" style="background:#EFF6FF; color:#1D4ED8; border-color:#93C5FD; padding:3px 7px; font-size:10.5px; white-space:nowrap;">📷 스샷등록</button>
           <button class="btn btn-sm btn-primary" id="btnRefreshHoldings" style="padding:3px 7px; font-size:10.5px;">갱신 ↻</button>
         </div>
       </div>
       <div id="holdingsSummary" style="font-size:12px; color:#475569; margin-bottom:8px;"></div>
+      <div id="portfolioRestructureBox" style="display:none;"></div>
       <div id="holdingsContainer">
         <div class="empty-box" style="padding:20px 10px;">
-          등록된 보유 종목이 없습니다.<br>우측 상단 <b>[📷 스샷확인]</b>으로 캡처를 올리거나 종목 상세에서 <b>[💼 보유]</b>를 눌러 기록해 보세요.
+          등록된 보유 종목이 없습니다.<br>우측 상단 <b>[📷 스샷등록]</b>으로 잔고 캡처를 한 번에 올리거나 종목 상세에서 <b>[💼 보유]</b>를 눌러 기록해 보세요.
         </div>
       </div>
     </div>
@@ -322,11 +346,12 @@
       </div>
       <div id="recoveryBody" style="display:none; margin-top:9px;">
         <div style="margin-bottom:8px;">
-          <input type="file" id="inpRecShot" accept="image/*" style="display:none;" />
+          <input type="file" id="inpRecShot" accept="image/*" multiple style="display:none;" />
           <button class="btn btn-full" id="btnRecUploadShot" style="background:#EFF6FF; color:#1D4ED8; border:1px dashed #60A5FA; font-weight:800; padding:9px 10px;">
-            📷 증권사 스크린샷 올려서 자동 인식 (OCR)
+            📷 증권사 잔고 스샷 자동 인식 (1종목 · 다종목 일괄 지원)
           </button>
           <div id="recOcrStatus" style="display:none; font-size:11px; color:#475569; margin-top:5px; line-height:1.45;"></div>
+          <div id="recOcrBatchBox" style="display:none; margin-top:7px; background:#F5F3FF; border:1px solid #C4B5FD; border-radius:10px; padding:9px;"></div>
           <div id="recOcrPicker" style="display:none; margin-top:7px; background:#F8FAFC; border:1px solid #CBD5E1; border-radius:10px; padding:9px;"></div>
         </div>
         <div class="field" style="margin-bottom:7px;">
@@ -656,10 +681,10 @@
     <div class="card" style="margin-top:12px;">
       <div class="card-title">
         <span>⚙️ 앱 정보 · 백업 · API 진단</span>
-        <span class="ver-pill">v5.5</span>
+        <span class="ver-pill">v5.6</span>
       </div>
       <div style="font-size:12px; color:#475569; margin-bottom:10px; line-height:1.6;">
-        • <b>LDH투자(집사줄게) v5.5</b> — 통합 4대 스캐너 · 퀀트 시계열 예측 · 3중 MTF 정밀 타점 · 스샷 OCR &amp; 회복 진단기<br>
+        • <b>LDH투자(집사줄게) v5.6</b> — 실시간 상단 푸시·진동 타점 알리미 · 다종목 스샷 일괄등록 &amp; 계좌 전체진단 · 외인/기관 40일 메이저 평단 대조<br>
         • 관심종목(폴더) · 보유종목 · 매매일지 · 스캐너 성적표 영구 저장 (아래 백업 버튼으로 전체 보관/복원)
       </div>
       <div class="row" style="gap:6px; margin-bottom:8px;">
@@ -693,9 +718,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=61"></script>
-  <script src="engine.js?v=61"></script>
-  <script src="chart.js?v=61"></script>
-  <script src="app.js?v=61"></script>
+  <script src="guides.js?v=62"></script>
+  <script src="engine.js?v=62"></script>
+  <script src="chart.js?v=62"></script>
+  <script src="app.js?v=62"></script>
 </body>
 </html>

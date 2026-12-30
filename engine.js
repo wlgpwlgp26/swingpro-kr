@@ -1,5 +1,5 @@
 /**
- * LDH투자(집사줄게) v5.5 — 통합 퀀트 · 스윙 · 세력매집 · 정밀타점 분석 엔진 (engine.js)
+ * LDH투자(집사줄게) v5.6 — 통합 퀀트 · 스윙 · 세력매집 · 정밀타점 분석 엔진 (engine.js)
  * ------------------------------------------------------------------------------------
  * [SECTION 1] 네이티브 브리지(AndroidBridge / Web CORS 폴백) · 캐시 · 공통 유틸리티
  * [SECTION 2] 네이버 금융 실시간 시세 · 전종목 유니버스 · 재무 · 수급 수집기
@@ -929,10 +929,12 @@
       doubleBuyToday: false, doubleBuyDays5d: 0,
       foreignTodayEok: 0, organTodayEok: 0, indivTodayNet: 0,
       foreign5dEok: 0, organ5dEok: 0,
+      foreignAvgPrice: 0, organAvgPrice: 0, majorAvgPrice: 0,
+      major20dEok: 0, major40dEok: 0, majorBuyDays20d: 0,
       summaryText: "수급 데이터 없음"
     };
     try {
-      const items = JSON.parse(await nativeHttpGet(`https://m.stock.naver.com/api/stock/${code}/trend?pageSize=10&page=1`));
+      const items = JSON.parse(await nativeHttpGet(`https://m.stock.naver.com/api/stock/${code}/trend?pageSize=40&page=1`));
       if (!Array.isArray(items) || !items.length) return info;
 
       items.forEach((it, idx) => {
@@ -964,6 +966,41 @@
       info.foreignTodayEok = Math.round(((info.foreignNet[0] || 0) * p0) / 1e7) / 10;
       info.organTodayEok = Math.round(((info.organNet[0] || 0) * p0) / 1e7) / 10;
       info.indivTodayNet = info.indivNet[0] || 0;
+
+      // 40거래일(약 2개월) 외인·기관 순매수 가중 평균 매수단가(메이저 추정 평단가) 산출
+      let fPv = 0, fVol = 0, oPv = 0, oVol = 0, mPv = 0, mVol = 0;
+      let m20 = 0, m40 = 0, mBuyDays20 = 0;
+      const lim40 = Math.min(40, info.dates.length);
+      for (let i = 0; i < lim40; i++) {
+        const px = info.closePrices[i] || 0;
+        if (px <= 0) continue;
+        const fn = info.foreignNet[i] || 0;
+        const on = info.organNet[i] || 0;
+        const w = i < 20 ? 1.0 : 0.7; // 최근 1개월 1.0배 · 이전 1개월 0.7배 가중
+        if (fn > 0) { fPv += fn * px * w; fVol += fn * w; }
+        if (on > 0) { oPv += on * px * w; oVol += on * w; }
+        const netSum = fn + on;
+        const posSum = Math.max(0, fn) + Math.max(0, on);
+        if (netSum > 0) {
+          mPv += netSum * px * w;
+          mVol += netSum * w;
+        } else if (posSum > 0 && mVol === 0) {
+          mPv += posSum * px * (w * 0.5);
+          mVol += posSum * (w * 0.5);
+        }
+        const dayEok = (netSum * px) / 1e8;
+        m40 += dayEok;
+        if (i < 20) {
+          m20 += dayEok;
+          if (netSum > 0) mBuyDays20++;
+        }
+      }
+      info.foreignAvgPrice = fVol > 0 ? roundKrxPrice(fPv / fVol) : 0;
+      info.organAvgPrice = oVol > 0 ? roundKrxPrice(oPv / oVol) : 0;
+      info.majorAvgPrice = mVol > 0 ? roundKrxPrice(mPv / mVol) : (info.foreignAvgPrice || info.organAvgPrice || 0);
+      info.major20dEok = Math.round(m20 * 10) / 10;
+      info.major40dEok = Math.round(m40 * 10) / 10;
+      info.majorBuyDays20d = mBuyDays20;
 
       const parts = [];
       if (info.doubleBuyToday) parts.push("쌍끌이");
@@ -2343,6 +2380,50 @@
       }
       if (supply.foreign5dEok < -20 && supply.organ5dEok < -20) caut.push("최근 5일 외인·기관 동반 순매도");
     }
+
+    // 🏦 외인·기관 40거래일 메이저 수급 추정 평단가 대조 & 차익폭탄 경보 판정
+    let majorSupply = null;
+    if (supply && supply.majorAvgPrice > 0) {
+      const mAvg = supply.majorAvgPrice;
+      const mGap = Math.round(((close / mAvg) - 1) * 1000) / 10;
+      const m20Eok = supply.major20dEok || 0;
+      const todayInstEok = (supply.foreignTodayEok || 0) + (supply.organTodayEok || 0);
+      let mState = "NEUTRAL";
+      let mLabel = "메이저 평단 중립";
+      if (m20Eok > 0 && mGap >= -3.2 && mGap <= 4.8 && stage !== 4) {
+        mState = "SWEET_SPOT";
+        mLabel = "🧲 메이저 평단 골든존";
+        supplyScore += 2.5;
+        badges.push("🏦메이저평단지지");
+        pos.push(`외인·기관 추정평단(${mAvg.toLocaleString()}원) 부근 눌림 지지 (${mGap >= 0 ? "+" : ""}${mGap}% · 20일 +${m20Eok}억 매집)`);
+      } else if (mGap >= 22.0 && (todayInstEok < 0 || rsi14 >= 70 || dcr < 0.45)) {
+        mState = "PROFIT_BOMB";
+        mLabel = "💣 메이저 차익폭탄 경보";
+        caut.push(`💣 외인·기관 추정평단(${mAvg.toLocaleString()}원) 대비 +${mGap}% 과열 — 메이저 차익실현 폭탄 경계`);
+      } else if (mGap >= 22.0) {
+        mState = "EXTENDED";
+        mLabel = "⚠️ 메이저 고수익권";
+      } else if (m20Eok > 0 && mGap > 4.8 && mGap < 22.0) {
+        mState = "ACCUM_TREND";
+        mLabel = "📈 메이저 수익 진행";
+      } else if (m20Eok < 0 && mGap <= -4.5) {
+        mState = "BROKEN";
+        mLabel = "📉 메이저 평단 하회·이탈";
+        caut.push(`외인·기관 추정평단(${mAvg.toLocaleString()}원) 하회(${mGap}%) 및 20일 순매도 이탈 주의`);
+      }
+      majorSupply = {
+        majorAvgPrice: mAvg,
+        foreignAvgPrice: supply.foreignAvgPrice || 0,
+        organAvgPrice: supply.organAvgPrice || 0,
+        majorGapPct: mGap,
+        major20dEok: m20Eok,
+        major40dEok: supply.major40dEok || 0,
+        majorBuyDays20d: supply.majorBuyDays20d || 0,
+        vpPocPrice: 0,
+        state: mState,
+        label: mLabel
+      };
+    }
     supplyScore = Math.min(20, supplyScore);
 
     // ⑥ 💎 조용한 세력 매집주 (최근 10일 횡보/눌림 + 외인·기관 매집 또는 OBV 신고가)
@@ -2465,6 +2546,7 @@
       if (rows[k].high > vpHi) vpHi = rows[k].high;
     }
     let upperVpWall = 0;
+    let vpPocPrice = 0;
     if (vpHi > vpLo) {
       const VB = 16;
       const vStep = (vpHi - vpLo) / VB;
@@ -2474,8 +2556,11 @@
         const bIdx = Math.max(0, Math.min(VB - 1, Math.floor((tpP - vpLo) / vStep)));
         vBins[bIdx] += (rows[k].volume || 0);
       }
-      let maxVb = 0;
-      for (let b = 0; b < VB; b++) if (vBins[b] > maxVb) maxVb = vBins[b];
+      let maxVb = 0, maxVbIdx = 0;
+      for (let b = 0; b < VB; b++) {
+        if (vBins[b] > maxVb) { maxVb = vBins[b]; maxVbIdx = b; }
+      }
+      vpPocPrice = roundKrxPrice(vpLo + (maxVbIdx + 0.5) * vStep);
       for (let b = 0; b < VB; b++) {
         const centerP = vpLo + (b + 0.5) * vStep;
         if (centerP > close * 1.008 && vBins[b] >= maxVb * 0.72) {
@@ -2483,6 +2568,9 @@
           break;
         }
       }
+    }
+    if (majorSupply && vpPocPrice > 0) {
+      majorSupply.vpPocPrice = vpPocPrice;
     }
     const resistCandidates = [];
     if (priceAction && priceAction.resist1 > close * 1.006) resistCandidates.push(priceAction.resist1);
@@ -2530,7 +2618,7 @@
       stage, stageLabel, rsRating, dist52wHigh: distHigh, dist52wLow: distLow,
       adr20, isEp, epDetail, maAlignedShort, aboveMa10, ma10Rising, ma10: Math.round(ma10), aboveCloud, isBbSqueeze, bbBreakout,
       rsi14, macdBull, volRatio20: volR, tradingValueEok: Math.round(tvalEok * 10) / 10,
-      isBreakout, isPullback, supply, fundamental,
+      isBreakout, isPullback, supply, majorSupply, fundamental,
       tradePlan: {
         entryPrice: entry, stopLoss, riskPct,
         target1, target1Pct: Math.round(((target1 / entry) - 1) * 10000) / 100,
@@ -2538,7 +2626,9 @@
         trailingStop, stopBasis,
         optimalLimitLow, optimalLimitHigh, breakoutTrigger,
         chaseGapPct, isChasing,
-        overheadWall, roomToWallPct, realRR
+        overheadWall, roomToWallPct, realRR,
+        majorAvgPrice: majorSupply ? majorSupply.majorAvgPrice : 0,
+        vpPocPrice
       },
       reasonsPos: pos, reasonsCaut: caut
     };
@@ -4546,6 +4636,20 @@
       if (prob.upProb >= 65 && prob.expectedValuePct > 1.2) score += 12;
       else if (prob.upProb <= 42) score -= 18;
     }
+    const ms = analysis.majorSupply || null;
+    let blockedByMajorBomb = false;
+    if (ms && ms.majorAvgPrice > 0) {
+      if (ms.state === "SWEET_SPOT") {
+        score += 10;
+        reasons.unshift(`🏦 외인·기관 평단(${ms.majorAvgPrice.toLocaleString()}원, ${ms.majorGapPct >= 0 ? "+" : ""}${ms.majorGapPct}%) 방어 골든존`);
+      } else if (ms.state === "PROFIT_BOMB") {
+        score -= 18;
+        blockedByMajorBomb = true;
+        reasons.unshift(`💣 외인·기관 평단(${ms.majorAvgPrice.toLocaleString()}원) 대비 +${ms.majorGapPct}% 차익폭탄 경보`);
+      } else if (ms.state === "BROKEN") {
+        score -= 8;
+      }
+    }
     if (analysis.instMcapPct !== null && analysis.instMcapPct !== undefined) {
       if (analysis.instMcapPct >= 0.3) score += 8;
       else if (analysis.instMcapPct <= -0.3) { score -= 10; reasons.push("외인·기관 순매도 이탈"); }
@@ -4573,28 +4677,32 @@
     let forNewBuyer = `지금 추격 금지! <b>눌림 지정가(${limitBandTxt})</b> 분할 대기 또는 <b>${trigTxt} 거래량 돌파</b> 확인 시 진입`;
     let forHolder = `기존 보유자는 손절선(${tp.stopLoss.toLocaleString()}원) · 트레일링(${(tp.trailingStop || ma20).toLocaleString()}원) 지키며 추세 유지`;
 
-    if (clamped >= 38 && !isOverheated && !blockedByWall && !blockedByIntraday) {
+    if (clamped >= 38 && !isOverheated && !blockedByWall && !blockedByIntraday && !blockedByMajorBomb) {
       zone = "STRONG_BUY";
       badge = mtfAligned3 ? "🔥 지금 매수 적기 (3중 일치 살 위치)" : "🔥 지금 매수 적기 (살 위치)";
       subLabel = tp.isChasing
         ? `추세는 강하나 단기 지지 대비 +${tp.chaseGapPct}% 떠 있으므로 추격보다 분할 지정가 진입 권장`
-        : "추세 · 타점 · 매물벽 여유(실질 손익비)가 모두 검증된 진입 우위 자리";
+        : (ms && ms.state === "SWEET_SPOT"
+            ? `외인·기관 추정평단(${ms.majorAvgPrice.toLocaleString()}원) 지지 + 매물벽 여유가 검증된 핵심 자리`
+            : "추세 · 타점 · 매물벽 여유(실질 손익비)가 모두 검증된 진입 우위 자리");
       tone = "BUY";
       forNewBuyer = tp.isChasing
         ? `현재가 일괄 추격 대신 <b>1차 30%만 진입 + 나머지 눌림 지정가(${limitBandTxt})</b> 대기 (손절 ${tp.stopLoss.toLocaleString()}원 엄수)`
         : `기준 타점 <b>${tp.entryPrice.toLocaleString()}원</b> (또는 지정가 ${limitBandTxt}) 분할 매수 적합 · 손절 ${tp.stopLoss.toLocaleString()}원(-${tp.riskPct}%)`;
       forHolder = `추세 강화 구간! 손절선을 평단/트레일링(${(tp.trailingStop || ma20).toLocaleString()}원)으로 올리며 보유`;
-    } else if (clamped >= 15 && !isOverheated && !blockedByWall) {
+    } else if (clamped >= 15 && !isOverheated && !blockedByWall && !blockedByMajorBomb) {
       zone = "BUY_SPLIT";
       badge = blockedByIntraday ? "✅ 눌림 분할 대기 (장중 VWAP 회복 확인)" : "✅ 분할 매수 가능 (초입/눌림)";
       subLabel = "상승 우위 구간이나 1회 몰빵보다 지정가 2~3분할 진입 권장";
       tone = "BUY_SOFT";
       forNewBuyer = `<b>최적 눌림 지정가(${limitBandTxt})</b>에 2~3분할 걸어두거나, 당일 VWAP·거래량 회복 확인 시 진입`;
       forHolder = `20일선(${ma20.toLocaleString()}원) 지지 유지 중이므로 1차 목표(${tp.target1.toLocaleString()}원)까지 보유`;
-    } else if (isOverheated || (clamped <= -15 && clamped > -40 && cur >= ma20)) {
+    } else if (blockedByMajorBomb || isOverheated || (clamped <= -15 && clamped > -40 && cur >= ma20)) {
       zone = "TAKE_PROFIT";
-      badge = "💰 분할 익절 · 추격 금지 (팔 위치 근접)";
-      subLabel = "단기 과열 또는 고점 저항 출회 — 수익 챙길 자리";
+      badge = blockedByMajorBomb ? "💣 메이저 차익폭탄 경보 · 분할익절/추격금지" : "💰 분할 익절 · 추격 금지 (팔 위치 근접)";
+      subLabel = blockedByMajorBomb
+        ? `외인·기관 평균 매수단가(${ms.majorAvgPrice.toLocaleString()}원) 대비 +${ms.majorGapPct}% 급등해 차익실현 매물 출회 위험이 큽니다`
+        : "단기 과열 또는 고점 저항 출회 — 수익 챙길 자리";
       tone = "SELL_SOFT";
       forNewBuyer = `신규 추격 매수 금지! 최소 <b>눌림 지정가(${limitBandTxt})</b>까지 조정을 기다리세요`;
       forHolder = `보유 물량의 30~50% 분할 익절로 수익 확정 후, 나머지는 트레일링 스탑(${(tp.trailingStop || ma20).toLocaleString()}원) 대응`;
@@ -4609,7 +4717,8 @@
 
     return {
       zone, score: clamped, gaugePct, badge, subLabel, tone,
-      mtfChecks, mtfAligned3, blockedByWall, blockedByIntraday,
+      mtfChecks, mtfAligned3, blockedByWall, blockedByIntraday, blockedByMajorBomb,
+      majorSupply: ms,
       forNewBuyer, forHolder,
       reasons: reasons.slice(0, 3)
     };
