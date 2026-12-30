@@ -28,8 +28,8 @@
     SKIP_UPDATE: "jib_skip_update_v1"
   };
 
-  const APP_VERSION = "6.1";
-  const APP_VERSION_CODE = 61;
+  const APP_VERSION = "6.2";
+  const APP_VERSION_CODE = 62;
   const UPDATE_APK_URL = "https://github.com/wlgpwlgp26/swingpro-kr/releases/download/latest/LDH-Invest.apk";
   const UPDATE_PAGE_URL = "https://wlgpwlgp26.github.io/swingpro-kr/download.html";
   const UPDATE_JSON_URL = "https://wlgpwlgp26.github.io/swingpro-kr/version.json";
@@ -2578,7 +2578,22 @@
     const shotInp = document.getElementById("inpRecShot");
     const ocrStatus = document.getElementById("recOcrStatus");
 
-    shotBtn.addEventListener("click", () => shotInp.click());
+    const openImagePicker = () => {
+      try {
+        const body = document.getElementById("recoveryBody");
+        const tog = document.getElementById("btnToggleRecovery");
+        if (body && body.style.display === "none") {
+          body.style.display = "block";
+          if (tog) tog.textContent = "접기 ▴";
+        }
+        shotInp.value = "";
+        shotInp.click();
+      } catch (err) {
+        alert("이미지 선택창을 열지 못했습니다. (" + err.message + ")");
+      }
+    };
+
+    shotBtn.addEventListener("click", openImagePicker);
     shotInp.addEventListener("change", async (e) => {
       const files = e.target.files ? [...e.target.files] : [];
       if (!files.length) return;
@@ -2592,7 +2607,7 @@
       if (recCard) recCard.scrollIntoView({ behavior: "smooth", block: "start" });
       shotBtn.disabled = true;
       ocrStatus.style.display = "block";
-      ocrStatus.innerHTML = "한국어 OCR 판독 모듈을 초기화하는 중입니다 (최초 1회 수 초 소요)...";
+      ocrStatus.innerHTML = `이미지 <b>${files.length}장</b> 선택됨 — 한국어 OCR 판독 모듈을 초기화하는 중입니다...`;
       try {
         const T = await loadTesseract();
         let combinedText = "";
@@ -2608,6 +2623,10 @@
           combinedText += "\n" + ((res && res.data && res.data.text) || "");
         }
         const text = combinedText.trim();
+        if (!text) {
+          ocrStatus.innerHTML = `<span style="color:var(--sem-warn);">이미지에서 글자를 찾지 못했습니다. 종목명·평단가·수량이 선명하게 보이도록 다시 캡처하거나 아래에 직접 입력해 주세요.</span>`;
+          return;
+        }
         const batchHoldings = await parseMultiHoldingsFromOcr(text);
         const parsed = parseBrokerOcrText(text);
 
@@ -2690,7 +2709,14 @@
         if (tog) tog.textContent = "접기 ▴";
       }
       const inp = document.getElementById("inpRecShot");
-      if (inp) inp.click();
+      if (inp) {
+        try {
+          inp.value = "";
+          inp.click();
+        } catch (err) {
+          alert("이미지 선택창을 열지 못했습니다. (" + err.message + ")");
+        }
+      }
     });
   }
 

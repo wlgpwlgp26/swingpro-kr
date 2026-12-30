@@ -1,12 +1,12 @@
 {
-  "version": "6.1",
-  "versionCode": 61,
+  "version": "6.2",
+  "versionCode": 62,
   "apkUrl": "https://github.com/wlgpwlgp26/swingpro-kr/releases/download/latest/LDH-Invest.apk",
   "pageUrl": "https://wlgpwlgp26.github.io/swingpro-kr/download.html",
   "updatedAt": "2026-12-30",
   "notes": [
-    "앱 실행 시 최신 버전 자동 확인 및 업데이트 안내 팝업 추가",
-    "리서치 탭 [업데이트 확인] 수동 점검 버튼 지원",
-    "Institutional Obsidian & Champagne Gold UI(v6.0) 및 전문 용어 개편 반영"
+    "잔고 이미지 등록 오류 수정 (숨겨진 파일 입력 위치 개선)",
+    "Android 다중 이미지 선택(ClipData) 지원 추가 — 여러 장 동시 업로드 가능",
+    "이미지 선택 직후 진행 상태·오류 안내 메시지 강화"
   ]
 }

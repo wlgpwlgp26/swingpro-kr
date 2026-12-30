@@ -80,8 +80,8 @@ jobs:
                   applicationId "com.ldhinvest.app"
                   minSdk 24
                   targetSdk 34
-                  versionCode 61
-                  versionName "6.1"
+                  versionCode 62
+                  versionName "6.2"
               }
               buildTypes {
                   debug {
@@ -197,7 +197,7 @@ jobs:
                   ws.setAllowContentAccess(true);
                   ws.setCacheMode(WebSettings.LOAD_DEFAULT);
                   ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/6.1");
+                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/6.2");
 
                   webView.setWebViewClient(new WebViewClient());
                   webView.setWebChromeClient(new WebChromeClient() {
@@ -211,9 +211,14 @@ jobs:
                               Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                               intent.addCategory(Intent.CATEGORY_OPENABLE);
                               intent.setType("image/*");
+                              boolean allowMulti = params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+                              if (allowMulti) {
+                                  intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                              }
                               startActivityForResult(Intent.createChooser(intent, "잔고 이미지 선택"), FILE_CHOOSER_REQ);
                           } catch (Exception e) {
                               filePathCallback = null;
+                              Toast.makeText(MainActivity.this, "갤러리 앱을 열 수 없습니다: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                               return false;
                           }
                           return true;
@@ -230,8 +235,16 @@ jobs:
                   if (requestCode == FILE_CHOOSER_REQ) {
                       if (filePathCallback != null) {
                           Uri[] results = null;
-                          if (resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
-                              results = new Uri[] { data.getData() };
+                          if (resultCode == Activity.RESULT_OK && data != null) {
+                              if (data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+                                  int count = data.getClipData().getItemCount();
+                                  results = new Uri[count];
+                                  for (int i = 0; i < count; i++) {
+                                      results[i] = data.getClipData().getItemAt(i).getUri();
+                                  }
+                              } else if (data.getData() != null) {
+                                  results = new Uri[] { data.getData() };
+                              }
                           }
                           filePathCallback.onReceiveValue(results);
                           filePathCallback = null;
@@ -354,12 +367,12 @@ jobs:
 
                   @JavascriptInterface
                   public String getAppVersion() {
-                      return "6.1";
+                      return "6.2";
                   }
 
                   @JavascriptInterface
                   public int getAppVersionCode() {
-                      return 61;
+                      return 62;
                   }
 
                   @JavascriptInterface
@@ -503,12 +516,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "LDH투자 Android APK (최신 v6.1)"
+          name: "LDH투자 Android APK (최신 v6.2)"
           body: |
-            ## LDH투자 Private Quant MTS 안드로이드 설치 파일 (APK v6.1)
-            - 아래 **`LDH-Invest.apk`** 파일을 선택하여 다운로드 후 설치하세요.
-            - 이번 버전부터 앱 실행 시 최신 버전이 있으면 **자동 업데이트 안내 팝업**이 표시됩니다.
-            - 기존 앱을 삭제하지 않고 덮어쓰기 설치하면 보유종목·관심종목·매매일지 데이터가 유지됩니다.
+            ## LDH투자 Private Quant MTS 안드로이드 설치 파일 (APK v6.2)
+            - **잔고 이미지 등록 오류 수정:** 숨겨진 파일 입력 및 다중 이미지 선택(`ClipData`) 버그를 수정하여 단일/다종목 잔고 이미지 업로드가 정상 작동합니다.
+            - 아래 **`LDH-Invest.apk`** 파일을 받아 덮어쓰기 설치하시면 기존 데이터가 유지됩니다.
           files: LDH-Invest.apk
           prerelease: false
           make_latest: true

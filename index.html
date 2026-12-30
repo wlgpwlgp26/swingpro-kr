@@ -21,7 +21,7 @@
         <span>LDH투자</span>
         <span class="brand-sub">QUANT</span>
       </span>
-      <span class="ver-pill">v6.1</span>
+      <span class="ver-pill">v6.2</span>
       <span id="hdrDateText">실시간</span>
     </div>
     <div class="row" style="gap:5px;">
@@ -348,6 +348,7 @@
 
     <!-- 포지션 복구 · 비중조절 시뮬레이터 & OCR -->
     <div class="card" id="recoveryCard">
+      <input type="file" id="inpRecShot" accept="image/*" multiple style="position:fixed; left:-9999px; top:-9999px; width:1px; height:1px; opacity:0; pointer-events:none;" />
       <div class="card-title" style="margin-bottom:0; padding-bottom:0; border-bottom:none;">
         <span style="display:inline-flex; align-items:center; gap:6px;">
           <span class="title-with-bar">포지션 복구 · 평단 시뮬레이터</span>
@@ -357,7 +358,6 @@
       </div>
       <div id="recoveryBody" style="display:none; margin-top:10px; padding-top:10px; border-top:1px solid var(--border-subtle);">
         <div style="margin-bottom:9px;">
-          <input type="file" id="inpRecShot" accept="image/*" multiple style="display:none;" />
           <button class="btn btn-accent btn-full" id="btnRecUploadShot" style="padding:10px;">
             증권사 잔고 캡처 자동 판독 (단일 · 다종목 일괄 인식)
           </button>
@@ -685,10 +685,10 @@
     <div class="card" style="margin-top:12px;">
       <div class="card-title">
         <span class="title-with-bar">시스템 정보 · 데이터 백업 · API 진단</span>
-        <span class="ver-pill">v6.1</span>
+        <span class="ver-pill">v6.2</span>
       </div>
       <div style="font-size:12px; color:var(--text-secondary); margin-bottom:11px; line-height:1.65;">
-        • <b>LDH투자 Private Quant MTS v6.1</b> — 온디바이스 4대 유니버스 스캐너 · 퀀트 시계열 예측 · 3중 MTF 타점 검증 · 포트폴리오 리밸런싱 엔진<br>
+        • <b>LDH투자 Private Quant MTS v6.2</b> — 온디바이스 4대 유니버스 스캐너 · 퀀트 시계열 예측 · 3중 MTF 타점 검증 · 포트폴리오 리밸런싱 엔진<br>
         • 워치리스트 · 보유 포지션 · 실현손익 트랙레코드는 기기 내부에만 안전하게 보관되며 외부 서버로 전송되지 않습니다.
       </div>
       <div class="row" style="gap:6px; margin-bottom:8px; flex-wrap:wrap;">
@@ -741,9 +741,9 @@
     </div>
   </div>
 
-  <script src="guides.js?v=64"></script>
-  <script src="engine.js?v=64"></script>
-  <script src="chart.js?v=64"></script>
-  <script src="app.js?v=64"></script>
+  <script src="guides.js?v=65"></script>
+  <script src="engine.js?v=65"></script>
+  <script src="chart.js?v=65"></script>
+  <script src="app.js?v=65"></script>
 </body>
 </html>
