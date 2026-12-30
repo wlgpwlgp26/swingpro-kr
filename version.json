@@ -1,0 +1,12 @@
+{
+  "version": "6.1",
+  "versionCode": 61,
+  "apkUrl": "https://github.com/wlgpwlgp26/swingpro-kr/releases/download/latest/LDH-Invest.apk",
+  "pageUrl": "https://wlgpwlgp26.github.io/swingpro-kr/download.html",
+  "updatedAt": "2026-12-30",
+  "notes": [
+    "앱 실행 시 최신 버전 자동 확인 및 업데이트 안내 팝업 추가",
+    "리서치 탭 [업데이트 확인] 수동 점검 버튼 지원",
+    "Institutional Obsidian & Champagne Gold UI(v6.0) 및 전문 용어 개편 반영"
+  ]
+}

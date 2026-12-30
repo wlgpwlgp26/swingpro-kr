@@ -80,8 +80,8 @@ jobs:
                   applicationId "com.ldhinvest.app"
                   minSdk 24
                   targetSdk 34
-                  versionCode 60
-                  versionName "6.0"
+                  versionCode 61
+                  versionName "6.1"
               }
               buildTypes {
                   debug {
@@ -197,7 +197,7 @@ jobs:
                   ws.setAllowContentAccess(true);
                   ws.setCacheMode(WebSettings.LOAD_DEFAULT);
                   ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/6.0");
+                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/6.1");
 
                   webView.setWebViewClient(new WebViewClient());
                   webView.setWebChromeClient(new WebChromeClient() {
@@ -353,6 +353,64 @@ jobs:
                   }
 
                   @JavascriptInterface
+                  public String getAppVersion() {
+                      return "6.1";
+                  }
+
+                  @JavascriptInterface
+                  public int getAppVersionCode() {
+                      return 61;
+                  }
+
+                  @JavascriptInterface
+                  public void checkAppUpdate(final String reqId) {
+                      executor.execute(() -> {
+                          boolean ok = false;
+                          String body = "";
+                          HttpURLConnection conn = null;
+                          try {
+                              URL url = new URL("https://wlgpwlgp26.github.io/swingpro-kr/version.json?t=" + System.currentTimeMillis());
+                              conn = (HttpURLConnection) url.openConnection();
+                              conn.setRequestMethod("GET");
+                              conn.setConnectTimeout(8000);
+                              conn.setReadTimeout(8000);
+                              conn.setRequestProperty("Cache-Control", "no-cache");
+                              int code = conn.getResponseCode();
+                              InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+                              if (is != null) {
+                                  ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                                  byte[] buf = new byte[4096];
+                                  int len;
+                                  while ((len = is.read(buf)) != -1) {
+                                      bos.write(buf, 0, len);
+                                  }
+                                  body = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+                                  is.close();
+                              }
+                              ok = (code >= 200 && code < 300);
+                          } catch (Exception e) {
+                              body = e.getMessage() != null ? e.getMessage() : "Update check error";
+                              ok = false;
+                          } finally {
+                              if (conn != null) conn.disconnect();
+                          }
+                          final boolean finalOk = ok;
+                          final String b64 = Base64.encodeToString(
+                              body.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                          final String jsReqId = JSONObject.quote(reqId);
+                          final String jsB64 = JSONObject.quote(b64);
+                          runOnUiThread(() -> {
+                              if (webView != null) {
+                                  webView.evaluateJavascript(
+                                      "window.__onNativeHttp && window.__onNativeHttp(" + jsReqId + "," + finalOk + "," + jsB64 + ");",
+                                      null
+                                  );
+                              }
+                          });
+                      });
+                  }
+
+                  @JavascriptInterface
                   public void showToast(final String msg) {
                       runOnUiThread(() -> Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show());
                   }
@@ -445,12 +503,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "LDH투자 Android APK (최신 v6.0)"
+          name: "LDH투자 Android APK (최신 v6.1)"
           body: |
-            ## LDH투자 Private Quant MTS 안드로이드 설치 파일 (APK v6.0)
+            ## LDH투자 Private Quant MTS 안드로이드 설치 파일 (APK v6.1)
             - 아래 **`LDH-Invest.apk`** 파일을 선택하여 다운로드 후 설치하세요.
-            - 설치 시 "출처를 알 수 없는 앱 허용" 안내가 표시되면 허용 후 진행하시면 됩니다.
-            - 국내 주식 실시간 시세·외인/기관 수급·퀀트 시계열 예측·스마트머니 매집 스캐너가 앱 내장 **AndroidBridge**로 온디바이스 구동됩니다.
+            - 이번 버전부터 앱 실행 시 최신 버전이 있으면 **자동 업데이트 안내 팝업**이 표시됩니다.
+            - 기존 앱을 삭제하지 않고 덮어쓰기 설치하면 보유종목·관심종목·매매일지 데이터가 유지됩니다.
           files: LDH-Invest.apk
           prerelease: false
           make_latest: true

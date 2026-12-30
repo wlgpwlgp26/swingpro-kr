@@ -24,8 +24,15 @@
     WHALE: "jib_whale_scan_v1",
     DB: "jib_db_scan_v1",
     PREFS: "jib_prefs_v1",
-    DARK: "jib_dark_v1"
+    DARK: "jib_dark_v1",
+    SKIP_UPDATE: "jib_skip_update_v1"
   };
+
+  const APP_VERSION = "6.1";
+  const APP_VERSION_CODE = 61;
+  const UPDATE_APK_URL = "https://github.com/wlgpwlgp26/swingpro-kr/releases/download/latest/LDH-Invest.apk";
+  const UPDATE_PAGE_URL = "https://wlgpwlgp26.github.io/swingpro-kr/download.html";
+  const UPDATE_JSON_URL = "https://wlgpwlgp26.github.io/swingpro-kr/version.json";
 
   function lsLoad(key, fallback) {
     try {
@@ -299,7 +306,7 @@
   document.getElementById("btnBackupData").addEventListener("click", () => {
     const payload = JSON.stringify({
       app: "ldh-invest",
-      version: "6.0",
+      version: APP_VERSION,
       exportedAt: new Date().toISOString(),
       watchlist: state.watchlist,
       watchFolders: state.watchFolders,
@@ -356,6 +363,133 @@
       `<span style="color:${r.ok ? "var(--sem-ok)" : "var(--krx-up)"}; font-weight:800;">${r.ok ? "[정상]" : "[지연]"}</span> <b>${r.name}</b>: ${r.ok ? `응답 ${r.ms}ms` : `오류 (${r.err || "응답없음"})`}`
     ).join("<br>");
   });
+
+  // 앱 내 새 버전 자동 확인 & 업데이트 알림 팝업
+  function getCurrentAppVersionInfo() {
+    let code = APP_VERSION_CODE;
+    let ver = APP_VERSION;
+    if (window.AndroidBridge && typeof window.AndroidBridge.getAppVersionCode === "function") {
+      try {
+        const nc = Number(window.AndroidBridge.getAppVersionCode());
+        if (nc > 0) code = nc;
+      } catch (_) {}
+    }
+    if (window.AndroidBridge && typeof window.AndroidBridge.getAppVersion === "function") {
+      try {
+        const nv = String(window.AndroidBridge.getAppVersion() || "").trim();
+        if (nv) ver = nv;
+      } catch (_) {}
+    }
+    return { code, ver };
+  }
+
+  function fetchUpdateManifestNative() {
+    if (window.AndroidBridge && typeof window.AndroidBridge.checkAppUpdate === "function") {
+      return new Promise((resolve) => {
+        const reqId = `upd_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+        const prevHandler = window.__onNativeHttp;
+        const timer = setTimeout(() => {
+          window.__onNativeHttp = prevHandler;
+          resolve(null);
+        }, 10000);
+        window.__onNativeHttp = function (id, ok, b64) {
+          if (id !== reqId) {
+            if (typeof prevHandler === "function") prevHandler(id, ok, b64);
+            return;
+          }
+          clearTimeout(timer);
+          window.__onNativeHttp = prevHandler;
+          if (!ok || !b64) return resolve(null);
+          try {
+            const bin = atob(b64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const txt = new TextDecoder("utf-8").decode(bytes);
+            resolve(JSON.parse(txt));
+          } catch (_) {
+            resolve(null);
+          }
+        };
+        try {
+          window.AndroidBridge.checkAppUpdate(reqId);
+        } catch (_) {
+          clearTimeout(timer);
+          window.__onNativeHttp = prevHandler;
+          resolve(null);
+        }
+      });
+    }
+    return fetch(`${UPDATE_JSON_URL}?t=${Date.now()}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+  }
+
+  function showUpdateModal(remote, current) {
+    const apkUrl = (remote && remote.apkUrl) || UPDATE_APK_URL;
+    const pageUrl = (remote && remote.pageUrl) || UPDATE_PAGE_URL;
+    const notes = Array.isArray(remote && remote.notes) ? remote.notes : [];
+    const notesHtml = notes.length
+      ? `<div class="g-sec"><h4>주요 변경 사항</h4><ul>${notes.map((n) => `<li>${String(n).replace(/</g, "&lt;")}</li>`).join("")}</ul></div>`
+      : "";
+    document.getElementById("modalTitle").textContent = `새 버전 업데이트 안내 (v${remote.version})`;
+    document.getElementById("modalBody").innerHTML = `
+      <div class="panel-gold" style="margin-bottom:10px; font-size:12.5px; line-height:1.55;">
+        <b>LDH투자 Private Quant MTS v${remote.version}</b> 버전이 배포되었습니다.<br>
+        <span style="color:var(--text-muted); font-size:11.5px;">현재 버전 v${current.ver} → 최신 버전 v${remote.version}${remote.updatedAt ? ` (${remote.updatedAt})` : ""}</span>
+      </div>
+      ${notesHtml}
+      <p class="g-tip" style="margin-bottom:12px;">
+        기존 앱을 삭제하지 않고 그대로 <b>덮어쓰기 설치</b>하면 보유종목 · 관심종목 · 매매일지 데이터가 그대로 유지됩니다.
+      </p>
+      <div class="row" style="gap:6px; margin-bottom:6px;">
+        <button class="btn btn-primary" id="btnDoUpdateApk" style="flex:1;">지금 다운로드</button>
+        <button class="btn" id="btnSkipUpdateToday" style="padding:10px 14px;">나중에</button>
+      </div>
+      <button class="btn btn-sm btn-full" id="btnOpenUpdatePage">설치 안내 페이지 열기 ↗</button>
+    `;
+    document.getElementById("guideModal").classList.add("open");
+    document.getElementById("btnDoUpdateApk").addEventListener("click", () => openExternal(apkUrl));
+    document.getElementById("btnOpenUpdatePage").addEventListener("click", () => openExternal(pageUrl));
+    document.getElementById("btnSkipUpdateToday").addEventListener("click", () => {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      lsSave(LS_KEYS.SKIP_UPDATE, { versionCode: Number(remote.versionCode) || 0, date: todayKey });
+      document.getElementById("guideModal").classList.remove("open");
+    });
+  }
+
+  async function checkAppUpdate(manual = false) {
+    const btn = document.getElementById("btnCheckUpdate");
+    if (manual && btn) { btn.disabled = true; btn.textContent = "확인 중..."; }
+    try {
+      const remote = await fetchUpdateManifestNative();
+      const cur = getCurrentAppVersionInfo();
+      if (!remote || !remote.versionCode) {
+        if (manual) alert("업데이트 정보를 가져오지 못했습니다. 네트워크 연결을 확인해 주세요.");
+        return;
+      }
+      const rCode = Number(remote.versionCode) || 0;
+      if (rCode > cur.code) {
+        if (!manual) {
+          const skip = lsLoad(LS_KEYS.SKIP_UPDATE, null);
+          const todayKey = new Date().toISOString().slice(0, 10);
+          if (skip && Number(skip.versionCode) === rCode && skip.date === todayKey) return;
+        }
+        showUpdateModal(remote, cur);
+      } else if (manual) {
+        if (window.AndroidBridge && window.AndroidBridge.showToast) {
+          window.AndroidBridge.showToast(`현재 최신 버전(v${cur.ver})을 사용 중입니다.`);
+        } else {
+          alert(`현재 최신 버전(v${cur.ver})을 사용 중입니다.`);
+        }
+      }
+    } finally {
+      if (manual && btn) { btn.disabled = false; btn.textContent = "업데이트 확인"; }
+    }
+  }
+
+  if (document.getElementById("btnCheckUpdate")) {
+    document.getElementById("btnCheckUpdate").addEventListener("click", () => checkAppUpdate(true));
+  }
 
   // ==================================================================
   // [SECTION 3] 시장 신호등(코스피·코스닥·선물) · 주도 섹터 · 글로벌 지표/뉴스
@@ -4745,4 +4879,5 @@
   refreshLeadingSectors();
   refreshGlobalMacro();
   loadMarketNews("mainnews");
+  setTimeout(() => checkAppUpdate(false), 2000);
 })();
