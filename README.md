@@ -1,9 +1,9 @@
-# 📈 LDH투자 (집사줄게) `v5.6` — 통합 스윙 · 세력매집 · 퀀트 · 정밀타점 분석 시스템
+# LDH투자 Private Quant MTS `v6.0` — 퀀트 시계열 · 메이저 수급 · 스마트머니 매집 · 정밀타점 시스템
 
-> **별도 외부 서버 · 회원가입 · 개인정보 전송 없이 100% 온디바이스(On-Device)로 작동하는 국내 주식(KOSPI · KOSDAQ · NXT) 전문 MTS 분석 앱**
+> **별도 외부 서버 · 회원가입 · 개인정보 전송 없이 100% 온디바이스(On-Device)로 작동하는 국내 주식(KOSPI · KOSDAQ · NXT) 프라이빗 퀀트 MTS 분석 플랫폼**
 
-- **📲 카카오톡 공유 · APK 설치 페이지:** https://wlgpwlgp26.github.io/swingpro-kr/download.html
-- **📦 최신 Android APK 직링크 (`latest` 자동 빌드):** https://github.com/wlgpwlgp26/swingpro-kr/releases/download/latest/LDH-Invest.apk
+- **카카오톡 공유 · APK 설치 페이지:** https://wlgpwlgp26.github.io/swingpro-kr/download.html
+- **최신 Android APK 직링크 (`latest` 자동 빌드):** https://github.com/wlgpwlgp26/swingpro-kr/releases/download/latest/LDH-Invest.apk
 
 ---
 
@@ -27,9 +27,9 @@
 | **`app.js`** | MTS 6탭 UI · 상태 · OCR · 백업 컨트롤러 | **`[SECTION 1]`** 영구 저장소(`LS_KEYS`) · 전역 상태(`state`) · 설정 및 스캔 스냅샷 관리<br>**`[SECTION 2]`** 6탭 내비게이션 · 안드로이드 뒤로가기(`prevTab` 복귀) · 기법 모달 · 전체 백업/복원/API 진단<br>**`[SECTION 3]`** 시장 신호등(코스피·코스닥·선물) · 주도 섹터(후발주 1초 차트검증) · 글로벌 지표/뉴스<br>**`[SECTION 4]`** 관심종목(커스텀 폴더) · 보유종목(실시간 알림) · 실전 매매일지 · 스캐너 사후 성적표<br>**`[SECTION 5]`** 손실 계좌 회복·물타기 진단기 · 증권사 스크린샷 한국어 OCR(`Tesseract.js` + 후보 선택기)<br>**`[SECTION 6]`** 개별 종목 즉시 검색(자동완성) · 통합 4대 스캐너 실행 컨트롤러<br>**`[SECTION 7]`** 추천 탭 6대 프리셋/8대 상세 필터 · 멀티종목 포트폴리오 백테스트 · 1:1 종목 비교<br>**`[SECTION 8]`** 종목 상세 3단 서브탭(퀀트 예측 · 3중 MTF 타점 · 프라이스액션 · 수급 · 호가/VWAP · 포지션 계산기) |
 | **`chart.js`** | MTS 인터랙티브 HTML5 Canvas 차트 (`MobileCandlestickChart`) | 가로 스와이프/세로 스크롤 자동 분리, 핀치 줌, 십자선 가격 리본, 일봉/주봉/월봉/분봉(1·3·5·10·15·30·60분), 5·10·20·60·120·224 이평선, 볼린저밴드, 일목 미래 26봉 선행구름, 당일 VWAP, 조정가능 음영존, ATR 동적 `▲/▼` 화살표, 우측 여백 `[미래경로]` 팬, 매물대(Volume Profile), 다우 추세선, 피보나치, 보유 평단/손절/목표선 |
 | **`guides.js`** | 기법 백과사전 & 패턴 용어집 | `window.EXPERT_GUIDES` (스윙·세력매집·쌍바닥·퀀트·정밀타점·OCR 회복 가이드) & `window.SHAPE_GLOSSARY` (캔들·클래식 패턴·다우·NVE 해설) |
-| **`index.html`** | 6탭 단일 페이지 MTS 레이아웃 | `🏠 스캔` · `📰 뉴스` · `📊 추천` · `⭐ 보유` · `📈 차트` · `📖 가이드` + 공용 모달 |
-| **`style.css`** | LDH투자 MTS 디자인 시스템 | 딥 네이비(`#0E2A47`) & 시그니처 오렌지(`#F26D21`) 컬러 체계, 반응형 플랫 카드, 다크 모드(`body.dark`) 완벽 대응 |
-| **`download.html`** | 카카오톡 공유 · APK 랜딩 페이지 | Open Graph(`LDH투자(집사줄게)` + `og-thumb.png`) 미리보기 및 1탭 APK 다운로드 안내 |
+| **`index.html`** | 6탭 단일 페이지 프라이빗 MTS 레이아웃 | SVG 모노크롬 라인 벡터 내비게이션 (`시장·스캔` · `시황·뉴스` · `종목발굴` · `포트폴리오` · `차트·진단` · `리서치`) + 공용 모달 |
+| **`style.css`** | Institutional Fintech 디자인 시스템 | Obsidian Navy(`#0B1628`) & Champagne Gold(`#C59B5F`) 컬러 토큰, Pretendard Variable 타이포그래피, 라이트/OLED 다크 모드(`body.dark`) 시맨틱 패널 |
+| **`download.html`** | 카카오톡 공유 · APK 배포 랜딩 페이지 | Open Graph 미리보기 및 Institutional 다크 골드 테마 1탭 APK 다운로드 안내 |
 
 ---
 

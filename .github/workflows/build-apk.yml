@@ -80,8 +80,8 @@ jobs:
                   applicationId "com.ldhinvest.app"
                   minSdk 24
                   targetSdk 34
-                  versionCode 56
-                  versionName "5.6"
+                  versionCode 60
+                  versionName "6.0"
               }
               buildTypes {
                   debug {
@@ -104,9 +104,9 @@ jobs:
               android:height="108dp"
               android:viewportWidth="108"
               android:viewportHeight="108">
-              <path android:fillColor="#0E2A47" android:pathData="M0,0h108v108h-108z" />
-              <path android:fillColor="#F26D21" android:pathData="M18,74 L38,54 L52,66 L86,30 L90,34 L52,74 L38,62 L22,78 Z" />
-              <path android:fillColor="#FFFFFF" android:pathData="M72,30 L90,30 L90,48 L84,48 L84,36 L72,36 Z" />
+              <path android:fillColor="#0B1628" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#C59B5F" android:pathData="M18,74 L38,54 L52,66 L86,30 L90,34 L52,74 L38,62 L22,78 Z" />
+              <path android:fillColor="#F8FAFC" android:pathData="M72,30 L90,30 L90,48 L84,48 L84,36 L72,36 Z" />
           </vector>
           EOF
 
@@ -185,7 +185,7 @@ jobs:
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
-                  getWindow().setStatusBarColor(Color.parseColor("#0E2A47"));
+                  getWindow().setStatusBarColor(Color.parseColor("#07101E"));
                   createAlertChannel();
 
                   webView = new WebView(this);
@@ -197,7 +197,7 @@ jobs:
                   ws.setAllowContentAccess(true);
                   ws.setCacheMode(WebSettings.LOAD_DEFAULT);
                   ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/5.6");
+                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/6.0");
 
                   webView.setWebViewClient(new WebViewClient());
                   webView.setWebChromeClient(new WebChromeClient() {
@@ -211,7 +211,7 @@ jobs:
                               Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                               intent.addCategory(Intent.CATEGORY_OPENABLE);
                               intent.setType("image/*");
-                              startActivityForResult(Intent.createChooser(intent, "스크린샷 선택"), FILE_CHOOSER_REQ);
+                              startActivityForResult(Intent.createChooser(intent, "잔고 이미지 선택"), FILE_CHOOSER_REQ);
                           } catch (Exception e) {
                               filePathCallback = null;
                               return false;
@@ -445,12 +445,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "LDH투자 Android APK (최신 v5.6)"
+          name: "LDH투자 Android APK (최신 v6.0)"
           body: |
-            ## LDH투자 안드로이드 설치 파일 (APK)
-            - 아래 **`LDH-Invest.apk`** 파일을 눌러 바로 다운로드 후 설치하세요.
-            - 설치 시 "출처를 알 수 없는 앱 허용"이 뜨면 허용 후 설치하시면 됩니다.
-            - 네이버 금융 실시간 시세·수급·뉴스·차트·세력 매집 스캐너가 앱 내장 **AndroidBridge**로 정상 작동합니다.
+            ## LDH투자 Private Quant MTS 안드로이드 설치 파일 (APK v6.0)
+            - 아래 **`LDH-Invest.apk`** 파일을 선택하여 다운로드 후 설치하세요.
+            - 설치 시 "출처를 알 수 없는 앱 허용" 안내가 표시되면 허용 후 진행하시면 됩니다.
+            - 국내 주식 실시간 시세·외인/기관 수급·퀀트 시계열 예측·스마트머니 매집 스캐너가 앱 내장 **AndroidBridge**로 온디바이스 구동됩니다.
           files: LDH-Invest.apk
           prerelease: false
           make_latest: true

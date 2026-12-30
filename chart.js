@@ -1,12 +1,12 @@
 /**
- * LDH투자(집사줄게) v5.6 — MTS 인터랙티브 캔들차트 렌더러 (chart.js)
+ * LDH투자 Private Quant MTS v6.0 — 인터랙티브 캔들차트 렌더러 (chart.js)
  * ------------------------------------------------------------------------------------
  * - 터치 UX: 가로 스와이프 = 차트 이동 / 세로 스크롤 = 페이지 이동 / 핀치 줌 / 십자선(Crosshair)
  * - 기본 추세 오버레이: 5·10·20·60·120·224 이동평균선, 볼린저밴드, 일목균형표 미래 26봉 선행 구름대
  * - 분봉 오버레이: 당일 VWAP(거래량가중평균가) + 전일 종가 기준선
- * - 정밀 타점 시각화: 종목별 변동성(ATR·ADR) 맞춤 매수(▲)/매도(▼) 화살표 + 조정가능 지지 음영 밴드
- * - 시나리오 & 검증: 우측 여백 [미래경로] 강세/중립/약세 팬 + 1년 백테스트 진입/청산 타점 + 매물대(VP)
- * - 파동 & 보유선: 다우(HH/HL) 추세선 · 피보나치 되돌림 · 내 보유 평단/손절/목표가 수평 가이드라인
+ * - 정밀 타점 시각화: 종목별 변동성(ATR·ADR) 맞춤 매수(▲)/매도(▼) 시그널 + 기술적 지지 밴드
+ * - 시나리오 & 검증: 우측 여백 [예측경로] 강세/중립/약세 팬 + 1년 백테스트 진입/청산 타점 + 매물대(VP)
+ * - 파동 & 보유선: 다우(HH/HL) 추세선 · 피보나치 되돌림 · 보유 평단/손절/목표가 수평 가이드라인
  */
 
 (function () {
@@ -270,13 +270,14 @@
 
       ctx.fillStyle = "#FFFFFF";
       ctx.textAlign = "center";
+      const fontStack = '"Pretendard Variable", Pretendard, -apple-system, sans-serif';
       if (line2) {
-        ctx.font = "bold 9.5px sans-serif";
+        ctx.font = `700 9.5px ${fontStack}`;
         ctx.fillText(line1, x0 + tip + (w - tip) / 2, yCenter - 1.5);
-        ctx.font = "bold 8.5px sans-serif";
+        ctx.font = `700 8.5px ${fontStack}`;
         ctx.fillText(line2, x0 + tip + (w - tip) / 2, yCenter + 8.5);
       } else {
-        ctx.font = "bold 9.5px sans-serif";
+        ctx.font = `700 9.5px ${fontStack}`;
         ctx.fillText(line1, x0 + tip + (w - tip) / 2, yCenter + 3.5);
       }
       ctx.restore();
@@ -299,19 +300,23 @@
       ctx.scale(dpr, dpr);
 
       const isDark = document.body.classList.contains("dark");
-      const bgClr = isDark ? "#0F172A" : "#FFFFFF";
-      const axisSepClr = isDark ? "#334155" : "#E2E8F0";
-      const gridClr = isDark ? "#1E293B" : "#F1F5F9";
-      const txtClr = isDark ? "#94A3B8" : "#64748B";
+      const fontStack = '"Pretendard Variable", Pretendard, -apple-system, sans-serif';
+      const bgClr = isDark ? "#0D1522" : "#FFFFFF";
+      const axisSepClr = isDark ? "#25354D" : "#E4E8F0";
+      const gridClr = isDark ? "#172336" : "#F2F4F8";
+      const txtClr = isDark ? "#94A3B8" : "#667085";
+      const tagBgClr = isDark ? "rgba(13, 21, 34, 0.90)" : "rgba(255, 255, 255, 0.92)";
+      const upClr = isDark ? "#F97066" : "#D92D20";
+      const downClr = isDark ? "#53B1FD" : "#175CD3";
 
       ctx.fillStyle = bgClr;
       ctx.fillRect(0, 0, cssW, cssH);
 
       if (!this.rows.length || !this.ind) {
-        ctx.fillStyle = "#94A3B8";
-        ctx.font = "13px sans-serif";
+        ctx.fillStyle = txtClr;
+        ctx.font = `13px ${fontStack}`;
         ctx.textAlign = "center";
-        ctx.fillText("추천 리스트에서 종목을 선택하세요", cssW / 2, cssH / 2);
+        ctx.fillText("종목발굴 리스트에서 종목을 선택해 주세요", cssW / 2, cssH / 2);
         return;
       }
 
@@ -407,10 +412,10 @@
           ctx.fillStyle = "#10B981";
           ctx.fillRect(padL + plotW - 2, yTop, 3, Math.max(3, yBot - yTop));
           // 텍스트 라벨은 캔들 영역 밖(최상단 여백)에 표시해 차트를 가리지 않음
-          ctx.fillStyle = isDark ? "#34D399" : "#047857";
-          ctx.font = "bold 9.5px sans-serif";
+          ctx.fillStyle = isDark ? "#32D583" : "#067647";
+          ctx.font = `700 9.5px ${fontStack}`;
           ctx.textAlign = "left";
-          ctx.fillText(`● 조정가능 ${pz.bottom.toLocaleString()}~${pz.top.toLocaleString()}`, padL + 2, 11);
+          ctx.fillText(`● 지지밴드 ${pz.bottom.toLocaleString()}~${pz.top.toLocaleString()}`, padL + 2, 11);
         }
       }
 
@@ -468,10 +473,10 @@
           ctx.setLineDash([3, 3]);
           ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = "rgba(255,255,255,0.88)";
+          ctx.fillStyle = tagBgClr;
           ctx.fillRect(padL + 2, y - 10, 92, 11);
           ctx.fillStyle = clr;
-          ctx.font = "bold 9px sans-serif";
+          ctx.font = `700 9px ${fontStack}`;
           ctx.textAlign = "left";
           ctx.fillText(`Fib ${lbl} ${Math.round(pVal).toLocaleString()}`, padL + 4, y - 1.5);
         }
@@ -500,22 +505,22 @@
           const yBot = yPrice(pLo);
           const bw = (binVol[b] / maxBinVol) * maxBarW;
           const isPoc = b === pocIdx;
-          ctx.fillStyle = isPoc ? "rgba(245, 158, 11, 0.32)" : "rgba(100, 116, 139, 0.16)";
+          ctx.fillStyle = isPoc ? "rgba(197, 155, 95, 0.34)" : (isDark ? "rgba(148, 163, 184, 0.16)" : "rgba(100, 116, 139, 0.15)");
           ctx.fillRect(padL + plotW - bw, yTop, bw, Math.max(2, yBot - yTop - 1));
         }
         const pocPrice = visLo + (pocIdx + 0.5) * step;
         const yPoc = yPrice(pocPrice);
-        ctx.strokeStyle = "rgba(217, 119, 6, 0.7)";
+        ctx.strokeStyle = "rgba(197, 155, 95, 0.78)";
         ctx.lineWidth = 1;
         ctx.setLineDash([2, 3]);
         ctx.beginPath(); ctx.moveTo(padL, yPoc); ctx.lineTo(padL + plotW, yPoc); ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = "rgba(255,251,235,0.92)";
+        ctx.fillStyle = tagBgClr;
         ctx.fillRect(padL + 2, yPoc - 10, 96, 11);
-        ctx.fillStyle = "#B45309";
-        ctx.font = "bold 9px sans-serif";
+        ctx.fillStyle = isDark ? "#E5C48F" : "#9E763C";
+        ctx.font = `700 9px ${fontStack}`;
         ctx.textAlign = "left";
-        ctx.fillText(`최대매물 ${Math.round(pocPrice).toLocaleString()}`, padL + 4, yPoc - 1.5);
+        ctx.fillText(`POC ${Math.round(pocPrice).toLocaleString()}`, padL + 4, yPoc - 1.5);
       }
 
       const drawLine = (arr, color, lw = 1, dash = []) => {
@@ -546,7 +551,7 @@
         const r = rows[i];
         const x = xOf(i);
         const up = r.close >= r.open;
-        const clr = up ? "#E11D48" : "#2563EB";
+        const clr = up ? upClr : downClr;
         ctx.strokeStyle = clr;
         ctx.fillStyle = clr;
         ctx.lineWidth = 1;
@@ -622,10 +627,10 @@
           ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
           ctx.setLineDash([]);
           const tagW = tag.length >= 4 ? 46 : 34;
-          ctx.fillStyle = "rgba(255,255,255,0.92)";
+          ctx.fillStyle = tagBgClr;
           ctx.fillRect(padL + plotW - (tagW + 2), y - 10, tagW, 10);
           ctx.fillStyle = clr;
-          ctx.font = "bold 9px sans-serif";
+          ctx.font = `700 9px ${fontStack}`;
           ctx.textAlign = "right";
           ctx.fillText(tag, padL + plotW - 3, y - 2);
         }
@@ -636,10 +641,10 @@
         const pa = this.priceAction;
         const mm = pa.measuredMove;
         const srLines = [
-          ...(pa.resist1 ? [[pa.resist1, "#E11D48", [6, 3], `저항 ${pa.resist1.toLocaleString()}`]] : []),
-          ...(pa.support1 ? [[pa.support1, "#2563EB", [6, 3], `지지 ${pa.support1.toLocaleString()}`]] : []),
+          ...(pa.resist1 ? [[pa.resist1, upClr, [6, 3], `저항 ${pa.resist1.toLocaleString()}`]] : []),
+          ...(pa.support1 ? [[pa.support1, downClr, [6, 3], `지지 ${pa.support1.toLocaleString()}`]] : []),
           ...(mm && mm.symUpTarget ? [[mm.symUpTarget, "#059669", [2, 3], `대칭↑ ${mm.symUpTarget.toLocaleString()}`]] : []),
-          ...(mm && mm.symDownTarget ? [[mm.symDownTarget, "#7C3AED", [2, 3], `대칭↓ ${mm.symDownTarget.toLocaleString()}`]] : [])
+          ...(mm && mm.symDownTarget ? [[mm.symDownTarget, "#C59B5F", [2, 3], `대칭↓ ${mm.symDownTarget.toLocaleString()}`]] : [])
         ];
         for (const [val, clr, dash, txt] of srLines) {
           if (val < yMin || val > yMax) continue;
@@ -649,10 +654,10 @@
           ctx.setLineDash(dash);
           ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = "rgba(255,255,255,0.92)";
+          ctx.fillStyle = tagBgClr;
           ctx.fillRect(padL + 2, y - 11, 92, 11);
           ctx.fillStyle = clr;
-          ctx.font = "bold 9px sans-serif";
+          ctx.font = `700 9px ${fontStack}`;
           ctx.textAlign = "left";
           ctx.fillText(txt, padL + 4, y - 2);
         }
@@ -750,7 +755,7 @@
         const yBear = clampY(fp.bear);
 
         // 강세~약세 은은한 부채꼴 음영
-        ctx.fillStyle = isDark ? "rgba(242, 109, 33, 0.08)" : "rgba(242, 109, 33, 0.07)";
+        ctx.fillStyle = isDark ? "rgba(197, 155, 95, 0.11)" : "rgba(197, 155, 95, 0.09)";
         ctx.beginPath();
         ctx.moveTo(x0, y0);
         ctx.lineTo(x1, yBull);
@@ -771,29 +776,29 @@
           ctx.beginPath();
           ctx.arc(x1, yEnd, 2.5, 0, Math.PI * 2);
           ctx.fill();
-          ctx.font = "bold 8.5px sans-serif";
+          ctx.font = `700 8.5px ${fontStack}`;
           ctx.textAlign = "right";
           ctx.fillText(lbl, x1 - 2, yEnd - 4);
         };
-        drawPath(yBull, "#E11D48", `강세 ${fp.bullPct >= 0 ? "+" : ""}${fp.bullPct}%`);
-        drawPath(yBase, "#D97706", `기본`);
-        drawPath(yBear, "#2563EB", `약세 ${fp.bearPct >= 0 ? "+" : ""}${fp.bearPct}%`);
+        drawPath(yBull, upClr, `강세 ${fp.bullPct >= 0 ? "+" : ""}${fp.bullPct}%`);
+        drawPath(yBase, "#C59B5F", `중립`);
+        drawPath(yBear, downClr, `약세 ${fp.bearPct >= 0 ? "+" : ""}${fp.bearPct}%`);
       }
 
       // 6-A) 내 보유 평단가 라인 (보유종목 등록 시 모든 봉주기에서 표시!)
       if (this.myBuyPrice && this.myBuyPrice >= yMin && this.myBuyPrice <= yMax) {
         const ym = yPrice(this.myBuyPrice);
-        ctx.strokeStyle = "#7C3AED";
+        ctx.strokeStyle = "#C59B5F";
         ctx.lineWidth = 1.6;
         ctx.setLineDash([6, 2]);
         ctx.beginPath(); ctx.moveTo(padL, ym); ctx.lineTo(padL + plotW, ym); ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = "#7C3AED";
-        ctx.fillRect(padL + 2, ym - 12, 86, 13);
-        ctx.fillStyle = "#FFFFFF";
-        ctx.font = "bold 9px sans-serif";
+        ctx.fillStyle = "#0B1628";
+        ctx.fillRect(padL + 2, ym - 12, 88, 13);
+        ctx.fillStyle = "#E5C48F";
+        ctx.font = `700 9px ${fontStack}`;
         ctx.textAlign = "left";
-        ctx.fillText(`내 평단 ${Math.round(this.myBuyPrice).toLocaleString()}`, padL + 5, ym - 2.5);
+        ctx.fillText(`보유평단 ${Math.round(this.myBuyPrice).toLocaleString()}`, padL + 5, ym - 2.5);
       }
 
       // 6-B) 백테스트 매수(▲) / 청산(▼) 마커 (일봉)
@@ -819,15 +824,15 @@
       // 7) 화면 내 최고가 / 최저가
       const hiX = xOf(visHiIdx), hiY = yPrice(visHi);
       const loX = xOf(visLoIdx), loY = yPrice(visLo);
-      ctx.font = "bold 9.5px sans-serif";
+      ctx.font = `700 9.5px ${fontStack}`;
       const hiTxt = `최고 ${Math.round(visHi).toLocaleString()} (${rows[visHiIdx].date.slice(-5)})`;
       ctx.textAlign = hiX > padL + plotW * 0.65 ? "right" : "left";
-      ctx.fillStyle = "#E11D48";
+      ctx.fillStyle = upClr;
       ctx.fillText(hiTxt, hiX + (ctx.textAlign === "right" ? -4 : 4), Math.max(padT + 9, hiY - 4));
 
       const loTxt = `최저 ${Math.round(visLo).toLocaleString()} (${rows[visLoIdx].date.slice(-5)})`;
       ctx.textAlign = loX > padL + plotW * 0.65 ? "right" : "left";
-      ctx.fillStyle = "#2563EB";
+      ctx.fillStyle = downClr;
       ctx.fillText(loTxt, loX + (ctx.textAlign === "right" ? -4 : 4), Math.min(padT + priceH - 3, loY + 11));
 
       // 8) 우측 Y축 현재가 리본 태그
@@ -836,13 +841,13 @@
       const curChg = prevRow.close > 0 ? ((lastRow.close / prevRow.close) - 1) * 100 : 0;
       const curPriceY = Math.max(padT + 12, Math.min(padT + priceH - 12, yPrice(lastRow.close)));
       this._drawAxisRibbon(
-        ctx, padL + plotW, curPriceY, padR - 2, 24, curChg >= 0 ? "#E11D48" : "#2563EB",
+        ctx, padL + plotW, curPriceY, padR - 2, 24, curChg >= 0 ? "#D92D20" : "#175CD3",
         Math.round(lastRow.close).toLocaleString(),
         `${curChg >= 0 ? "+" : ""}${curChg.toFixed(2)}%`
       );
 
       // 9) 거래량 서브플롯 + 우측 리본 태그
-      ctx.strokeStyle = "#E2E8F0";
+      ctx.strokeStyle = axisSepClr;
       ctx.beginPath(); ctx.moveTo(padL, volTop - 3); ctx.lineTo(padL + plotW + padR, volTop - 3); ctx.stroke();
       let vMax = 1;
       for (let i = start; i <= end; i++) if (rows[i].volume > vMax) vMax = rows[i].volume;
@@ -850,15 +855,15 @@
         const r = rows[i];
         const x = xOf(i);
         const h = (r.volume / vMax) * volH;
-        ctx.fillStyle = r.close >= r.open ? "rgba(225,29,72,0.58)" : "rgba(37,99,235,0.58)";
+        ctx.fillStyle = r.close >= r.open ? "rgba(217, 45, 32, 0.56)" : "rgba(23, 92, 211, 0.56)";
         ctx.fillRect(x - barW / 2, volTop + volH - h, barW, h);
       }
-      ctx.fillStyle = "#475569"; ctx.font = "bold 9.5px sans-serif"; ctx.textAlign = "left";
+      ctx.fillStyle = txtClr; ctx.font = `700 9.5px ${fontStack}`; ctx.textAlign = "left";
       ctx.fillText("거래량", padL + 3, volTop + 9);
       this._drawAxisRibbon(ctx, padL + plotW, volTop + volH / 2, padR - 2, 16, "#334155", this._fmtVol(lastRow.volume));
 
       // 10) 하단 RSI / MACD 서브플롯 + 우측 리본 태그
-      ctx.strokeStyle = "#E2E8F0";
+      ctx.strokeStyle = axisSepClr;
       ctx.beginPath(); ctx.moveTo(padL, oscTop - 3); ctx.lineTo(padL + plotW + padR, oscTop - 3); ctx.stroke();
 
       if (this.oscMode === "RSI") {
@@ -918,12 +923,12 @@
           mAbs = Math.max(mAbs, Math.abs(ind.macd[i] || 0), Math.abs(ind.macdSig[i] || 0));
         }
         const yM = (v) => oscTop + oscH / 2 - (v / (mAbs * 1.15)) * (oscH / 2);
-        ctx.strokeStyle = "#CBD5E1";
+        ctx.strokeStyle = axisSepClr;
         ctx.beginPath(); ctx.moveTo(padL, yM(0)); ctx.lineTo(padL + plotW, yM(0)); ctx.stroke();
         for (let i = start; i <= end; i++) {
           const hVal = ind.macdHist[i] || 0;
           const y0 = yM(0), yh = yM(hVal);
-          ctx.fillStyle = hVal >= 0 ? "rgba(225,29,72,0.45)" : "rgba(37,99,235,0.45)";
+          ctx.fillStyle = hVal >= 0 ? "rgba(217, 45, 32, 0.48)" : "rgba(23, 92, 211, 0.48)";
           ctx.fillRect(xOf(i) - barW / 2, Math.min(y0, yh), barW, Math.max(1, Math.abs(yh - y0)));
         }
         const drawOscLine = (arr, clr) => {
@@ -934,17 +939,17 @@
           }
           ctx.stroke();
         };
-        drawOscLine(ind.macd, "#D97706");
+        drawOscLine(ind.macd, "#C59B5F");
         drawOscLine(ind.macdSig, "#EC4899");
-        ctx.fillStyle = "#334155"; ctx.font = "bold 9.5px sans-serif"; ctx.textAlign = "left";
+        ctx.fillStyle = txtClr; ctx.font = `700 9.5px ${fontStack}`; ctx.textAlign = "left";
         ctx.fillText("MACD(12,26,9)", padL + 3, oscTop + 9);
         const curM = ind.macd[end] || 0;
         this._drawAxisRibbon(ctx, padL + plotW, oscTop + oscH / 2, padR - 2, 17, "#1E293B", Math.round(curM).toLocaleString());
       }
 
       // 11) X축 날짜/시간 눈금
-      ctx.fillStyle = "#64748B";
-      ctx.font = "9.5px sans-serif";
+      ctx.fillStyle = txtClr;
+      ctx.font = `9.5px ${fontStack}`;
       ctx.textAlign = "center";
       for (let t = 0; t < 4; t++) {
         const idx = start + Math.floor((t / 3) * (actualCount - 1));
@@ -960,40 +965,41 @@
         const hy = (this.crossY >= padT && this.crossY <= padT + priceH) ? this.crossY : yPrice(selRow.close);
         const linePrice = priceOfY(hy);
 
-        ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
+        ctx.strokeStyle = isDark ? "rgba(212, 175, 119, 0.55)" : "rgba(11, 22, 40, 0.52)";
         ctx.lineWidth = 0.9;
         ctx.setLineDash([3, 2]);
         ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, oscTop + oscH); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(padL, hy); ctx.lineTo(padL + plotW, hy); ctx.stroke();
         ctx.setLineDash([]);
 
-        this._drawAxisRibbon(ctx, padL + plotW, hy, padR - 2, 18, "#0F172A", Math.round(linePrice).toLocaleString());
+        this._drawAxisRibbon(ctx, padL + plotW, hy, padR - 2, 18, "#0B1628", Math.round(linePrice).toLocaleString());
 
         const prevS = rows[Math.max(0, dispIdx - 1)];
         const dChg = prevS.close > 0 ? ((selRow.close / prevS.close) - 1) * 100 : 0;
         const boxW = 138, boxH = 74;
         const bx = hx > padL + plotW * 0.5 ? padL + 6 : padL + plotW - boxW - 6;
         const by = padT + 4;
-        ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
-        ctx.strokeStyle = "#CBD5E1";
+        ctx.fillStyle = isDark ? "rgba(16, 24, 38, 0.95)" : "rgba(255, 255, 255, 0.95)";
+        ctx.strokeStyle = isDark ? "#2D405E" : "#CBD5E1";
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.roundRect ? ctx.roundRect(bx, by, boxW, boxH, 7) : ctx.rect(bx, by, boxW, boxH);
         ctx.fill();
         ctx.stroke();
 
+        const priTxt = isDark ? "#F1F5F9" : "#101828";
         ctx.textAlign = "left";
-        ctx.fillStyle = "#0F172A";
-        ctx.font = "bold 9.5px sans-serif";
+        ctx.fillStyle = priTxt;
+        ctx.font = `700 9.5px ${fontStack}`;
         ctx.fillText(`${selRow.date} (${dChg >= 0 ? "+" : ""}${dChg.toFixed(2)}%)`, bx + 7, by + 14);
-        ctx.font = "9.5px sans-serif";
-        ctx.fillStyle = "#475569";
+        ctx.font = `9.5px ${fontStack}`;
+        ctx.fillStyle = txtClr;
         ctx.fillText(`시가: ${Math.round(selRow.open).toLocaleString()}`, bx + 7, by + 28);
-        ctx.fillStyle = "#E11D48";
+        ctx.fillStyle = upClr;
         ctx.fillText(`고가: ${Math.round(selRow.high).toLocaleString()}`, bx + 7, by + 41);
-        ctx.fillStyle = "#2563EB";
+        ctx.fillStyle = downClr;
         ctx.fillText(`저가: ${Math.round(selRow.low).toLocaleString()}`, bx + 7, by + 54);
-        ctx.fillStyle = "#0F172A";
+        ctx.fillStyle = priTxt;
         ctx.fillText(`종가: ${Math.round(selRow.close).toLocaleString()}`, bx + 7, by + 67);
       }
 

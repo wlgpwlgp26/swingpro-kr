@@ -3,134 +3,203 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LDH투자(집사줄게)</title>
-  <meta name="description" content="국내 주식 스윙 · 종가베팅 · 세력 매집 · 쌍바닥 분석 앱 (안드로이드 APK 바로 다운로드)" />
+  <title>LDH투자 · Private Quant &amp; Swing MTS</title>
+  <meta name="description" content="국내 주식 퀀트 시계열 · 기관/외인 수급 평단 · 스마트머니 매집 · 정밀 타점 분석 시스템 (Android APK 다운로드)" />
 
-  <!-- 카카오톡 · 네이버 · SNS 공유 미리보기 (Open Graph) -->
+  <!-- 카카오톡 · SNS 공유 미리보기 (Open Graph) -->
   <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="LDH투자(집사줄게)" />
-  <meta property="og:title" content="LDH투자(집사줄게)" />
-  <meta property="og:description" content="국내 주식 스윙 · 종가베팅 · 세력 매집 · 쌍바닥 분석 앱 (Android APK 다운로드)" />
+  <meta property="og:site_name" content="LDH투자" />
+  <meta property="og:title" content="LDH투자(집사줄게) · Private Quant MTS" />
+  <meta property="og:description" content="국내 주식 퀀트 시계열 예측 · 외인/기관 40일 수급 평단 · 스마트머니 매집 · 정밀 타점 분석 앱" />
   <meta property="og:url" content="https://wlgpwlgp26.github.io/swingpro-kr/download.html" />
   <meta property="og:image" content="https://wlgpwlgp26.github.io/swingpro-kr/og-thumb.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
 
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="LDH투자(집사줄게)" />
-  <meta name="twitter:description" content="국내 주식 스윙 · 종가베팅 · 세력 매집 · 쌍바닥 분석 앱" />
+  <meta name="twitter:title" content="LDH투자 · Private Quant MTS" />
+  <meta name="twitter:description" content="국내 주식 퀀트 시계열 · 스마트머니 매집 · 정밀 타점 분석 시스템" />
   <meta name="twitter:image" content="https://wlgpwlgp26.github.io/swingpro-kr/og-thumb.png" />
 
+  <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-      background: linear-gradient(160deg, #0E2A47 0%, #091B30 100%);
+      font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      background: radial-gradient(circle at 50% 0%, #162947 0%, #070E1A 75%);
       color: #F8FAFC;
       min-height: 100vh;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      padding: 24px 18px;
+      -webkit-font-smoothing: antialiased;
     }
     .card {
       width: 100%;
-      max-width: 400px;
-      background: #FFFFFF;
-      color: #0F172A;
-      border-radius: 20px;
-      padding: 26px 22px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+      max-width: 410px;
+      background: #0F1828;
+      color: #F1F5F9;
+      border: 1px solid rgba(197, 155, 95, 0.32);
+      border-radius: 18px;
+      padding: 30px 24px 26px 24px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
     }
-    .badge {
-      display: inline-block;
-      background: #F26D21;
-      color: #FFFFFF;
+    .top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .monogram {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .mark {
+      background: linear-gradient(135deg, #CFA669 0%, #9E7538 100%);
+      color: #07101E;
       font-weight: 900;
-      font-size: 12px;
-      padding: 4px 10px;
-      border-radius: 7px;
-      margin-bottom: 10px;
-      letter-spacing: 0.4px;
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 5px;
+      letter-spacing: 0.06em;
+    }
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      color: #C59B5F;
+      letter-spacing: 0.1em;
+    }
+    .ver {
+      font-size: 10.5px;
+      font-weight: 800;
+      color: #E2BE87;
+      background: rgba(197, 155, 95, 0.12);
+      border: 1px solid rgba(197, 155, 95, 0.32);
+      padding: 3px 8px;
+      border-radius: 5px;
     }
     h1 {
       font-size: 24px;
-      font-weight: 900;
-      color: #0E2A47;
-      margin-bottom: 6px;
+      font-weight: 800;
+      color: #FFFFFF;
+      letter-spacing: -0.03em;
+      margin-bottom: 8px;
     }
     .sub {
       font-size: 13px;
-      color: #475569;
-      line-height: 1.5;
-      margin-bottom: 18px;
+      color: #94A3B8;
+      line-height: 1.58;
+      margin-bottom: 22px;
+    }
+    .spec-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 22px;
+    }
+    .spec-item {
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 9px;
+      padding: 10px 11px;
+    }
+    .spec-item .k {
+      font-size: 10px;
+      font-weight: 700;
+      color: #C59B5F;
+      letter-spacing: 0.04em;
+      margin-bottom: 3px;
+    }
+    .spec-item .v {
+      font-size: 12px;
+      font-weight: 700;
+      color: #E2E8F0;
     }
     .btn {
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
+      gap: 8px;
       width: 100%;
       text-decoration: none;
-      border-radius: 12px;
+      border-radius: 10px;
       padding: 14px 16px;
-      font-size: 15px;
+      font-size: 14.5px;
       font-weight: 800;
+      letter-spacing: -0.015em;
       margin-bottom: 10px;
-      transition: transform 0.1s ease;
+      transition: transform 0.1s ease, opacity 0.15s ease;
     }
-    .btn:active { transform: scale(0.98); }
+    .btn:active { transform: scale(0.985); }
     .btn-apk {
-      background: linear-gradient(135deg, #F26D21 0%, #D94E0F 100%);
-      color: #FFFFFF;
-      box-shadow: 0 8px 20px rgba(242, 109, 33, 0.32);
+      background: linear-gradient(135deg, #CFA669 0%, #A67C3E 100%);
+      color: #07101E;
+      box-shadow: 0 8px 24px rgba(197, 155, 95, 0.28);
     }
     .btn-web {
-      background: #F1F5F9;
-      color: #0E2A47;
-      border: 1px solid #CBD5E1;
-      font-size: 13.5px;
+      background: rgba(255, 255, 255, 0.05);
+      color: #CBD5E1;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 13px;
+      font-weight: 700;
       padding: 12px 14px;
     }
     .guide {
-      margin-top: 14px;
-      background: #F8FAFC;
-      border: 1px solid #E2E8F0;
-      border-radius: 12px;
-      padding: 12px 14px;
-      font-size: 12px;
-      color: #334155;
-      line-height: 1.65;
-    }
-    .guide b { color: #0E2A47; }
-    .foot {
-      margin-top: 12px;
-      text-align: center;
-      font-size: 11px;
+      margin-top: 16px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 10px;
+      padding: 13px 14px;
+      font-size: 11.5px;
       color: #94A3B8;
+      line-height: 1.7;
+    }
+    .guide b { color: #E2E8F0; }
+    .foot {
+      margin-top: 14px;
+      text-align: center;
+      font-size: 10.5px;
+      color: #64748B;
+      letter-spacing: 0.02em;
     }
   </style>
 </head>
 <body>
   <div class="card">
-    <span class="badge">LDH · 최신판 (v5.6)</span>
-    <h1>LDH투자(집사줄게)</h1>
-    <p class="sub">국내 주식 스윙 · 종가베팅 · 전종목 세력 매집 · 하락채널 쌍바닥 자동 분석 앱</p>
+    <div class="top-row">
+      <div class="monogram">
+        <span class="mark">LDH</span>
+        <span class="eyebrow">PRIVATE QUANT MTS</span>
+      </div>
+      <span class="ver">RELEASE v6.0</span>
+    </div>
+
+    <h1>LDH투자 안드로이드 설치</h1>
+    <p class="sub">온디바이스 퀀트 시계열 예측 · 외인/기관 40일 수급 평단 · 스마트머니 매집 추적 · 3중 MTF 정밀 타점 시스템</p>
+
+    <div class="spec-grid">
+      <div class="spec-item"><div class="k">QUANT ENGINE</div><div class="v">2,000회 부트스트랩 · 3D 패턴</div></div>
+      <div class="spec-item"><div class="k">PRECISION ENTRY</div><div class="v">주봉·일봉·VWAP 3중 검증</div></div>
+      <div class="spec-item"><div class="k">INSTITUTIONAL</div><div class="v">외인·기관 40일 추정평단</div></div>
+      <div class="spec-item"><div class="k">PORTFOLIO AI</div><div class="v">잔고 OCR · 구조조정 진단</div></div>
+    </div>
 
     <a class="btn btn-apk" href="https://github.com/wlgpwlgp26/swingpro-kr/releases/download/latest/LDH-Invest.apk" download>
-      📲 안드로이드 APK 바로 다운로드
+      Android 전용 앱(APK) 다운로드
     </a>
-    <a class="btn btn-web" href="https://wlgpwlgp26.github.io/swingpro-kr/">
-      🌐 설치 없이 웹 화면으로 열기
+    <a class="btn btn-web" href="index.html">
+      웹 인터페이스 미리보기
     </a>
 
     <div class="guide">
-      <b>📌 10초 설치 방법</b><br>
-      1. 위 <b>APK 바로 다운로드</b> 버튼 터치<br>
-      2. 카톡에서 안 받아지면 우측 상단 <b>⋮ → 다른 브라우저로 열기</b><br>
-      3. 다운로드 완료 후 <b>출처를 알 수 없는 앱 허용 → 설치</b>
+      <b>설치 및 보안 안내</b><br>
+      1. 상단 <b>[Android 전용 앱(APK) 다운로드]</b>를 선택합니다.<br>
+      2. 다운로드된 <b>LDH-Invest.apk</b> 실행 시 출처 허용 안내가 표시되면 허용 후 설치를 완료합니다.<br>
+      3. 모든 계좌·관심 데이터는 외부 서버 전송 없이 기기 내부에만 암호화·격리 보관됩니다.
     </div>
-    <div class="foot">항상 최신 버전으로 자동 업데이트됩니다</div>
+    <div class="foot">LDH INVEST QUANTITATIVE RESEARCH · KRX / NXT</div>
   </div>
 </body>
 </html>
