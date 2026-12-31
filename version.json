@@ -1,12 +1,12 @@
 {
-  "version": "6.3",
-  "versionCode": 63,
+  "version": "6.4",
+  "versionCode": 64,
   "apkUrl": "https://github.com/wlgpwlgp26/swingpro-kr/releases/download/latest/LDH-Invest.apk",
   "pageUrl": "https://wlgpwlgp26.github.io/swingpro-kr/download.html",
-  "updatedAt": "2026-12-30",
+  "updatedAt": "2026-12-31",
   "notes": [
-    "안드로이드 네이티브 사진첩 직접 호출(pickBalanceImages) 적용",
-    "잔고 이미지 등록 버튼 터치 시 즉시 갤러리 오픈 및 다중 이미지 자동 리사이징",
-    "WebView 파일 선택 제한 완전 우회 및 판독 진행 안내 강화"
+    "안드로이드 네이티브 alert/confirm/prompt 다이얼로그 지원(무반응 버튼 전체 해결)",
+    "공유(shareText)·클립보드 복사(copyText) 네이티브 브릿지 추가",
+    "업데이트 확인 콜백 분리로 시세 통신 간섭 제거 및 빈 상태 안내 보강"
   ]
 }

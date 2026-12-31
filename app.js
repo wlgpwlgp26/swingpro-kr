@@ -28,8 +28,8 @@
     SKIP_UPDATE: "jib_skip_update_v1"
   };
 
-  const APP_VERSION = "6.3";
-  const APP_VERSION_CODE = 63;
+  const APP_VERSION = "6.4";
+  const APP_VERSION_CODE = 64;
   const UPDATE_APK_URL = "https://github.com/wlgpwlgp26/swingpro-kr/releases/download/latest/LDH-Invest.apk";
   const UPDATE_PAGE_URL = "https://wlgpwlgp26.github.io/swingpro-kr/download.html";
   const UPDATE_JSON_URL = "https://wlgpwlgp26.github.io/swingpro-kr/version.json";
@@ -302,6 +302,24 @@
     window.location.replace(`${base}?v=${Date.now()}`);
   });
 
+  function safeCopyText(label, text, okMsg) {
+    if (window.AndroidBridge && typeof window.AndroidBridge.copyText === "function") {
+      try {
+        window.AndroidBridge.copyText(label || "LDH투자", text);
+        if (window.AndroidBridge.showToast) window.AndroidBridge.showToast(okMsg);
+        else alert(okMsg);
+        return;
+      } catch (_) {}
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text)
+        .then(() => alert(okMsg))
+        .catch(() => prompt("아래 텍스트를 직접 복사해 주세요:", text));
+      return;
+    }
+    prompt("아래 텍스트를 직접 복사해 주세요:", text);
+  }
+
   // 데이터 백업 / 복원 / API 연결 상태 진단
   document.getElementById("btnBackupData").addEventListener("click", () => {
     const payload = JSON.stringify({
@@ -315,12 +333,10 @@
       pickLog: state.pickLog,
       prefs: state.prefs
     });
-    if (window.AndroidBridge && window.AndroidBridge.shareText) {
+    if (window.AndroidBridge && typeof window.AndroidBridge.shareText === "function") {
       window.AndroidBridge.shareText("LDH투자 데이터 백업", payload);
-    } else if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(payload).then(() => alert("백업 JSON 데이터가 클립보드에 복사되었습니다. 안전한 메모장 등에 보관해 주세요."));
     } else {
-      prompt("아래 백업 JSON 텍스트를 복사해 보관하세요:", payload);
+      safeCopyText("LDH투자 백업", payload, "백업 JSON 데이터가 클립보드에 복사되었습니다. 안전한 메모장 등에 보관해 주세요.");
     }
   });
 
@@ -387,35 +403,31 @@
     if (window.AndroidBridge && typeof window.AndroidBridge.checkAppUpdate === "function") {
       return new Promise((resolve) => {
         const reqId = `upd_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-        const prevHandler = window.__onNativeHttp;
-        const timer = setTimeout(() => {
-          window.__onNativeHttp = prevHandler;
-          resolve(null);
-        }, 10000);
-        window.__onNativeHttp = function (id, ok, b64) {
-          if (id !== reqId) {
-            if (typeof prevHandler === "function") prevHandler(id, ok, b64);
-            return;
-          }
+        let done = false;
+        const finish = (val) => {
+          if (done) return;
+          done = true;
           clearTimeout(timer);
-          window.__onNativeHttp = prevHandler;
-          if (!ok || !b64) return resolve(null);
+          window.__onAppUpdateResult = null;
+          resolve(val);
+        };
+        const timer = setTimeout(() => finish(null), 10000);
+        window.__onAppUpdateResult = function (ok, b64) {
+          if (!ok || !b64) return finish(null);
           try {
             const bin = atob(b64);
             const bytes = new Uint8Array(bin.length);
             for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
             const txt = new TextDecoder("utf-8").decode(bytes);
-            resolve(JSON.parse(txt));
+            finish(JSON.parse(txt));
           } catch (_) {
-            resolve(null);
+            finish(null);
           }
         };
         try {
           window.AndroidBridge.checkAppUpdate(reqId);
         } catch (_) {
-          clearTimeout(timer);
-          window.__onNativeHttp = prevHandler;
-          resolve(null);
+          finish(null);
         }
       });
     }
@@ -1735,7 +1747,10 @@
 
   async function refreshPickLogPrices() {
     const btn = document.getElementById("btnRefreshPickLog");
-    if (!state.pickLog.length) return;
+    if (!state.pickLog.length) {
+      alert("채점할 스캐너 사후 성적표 기록이 없습니다.");
+      return;
+    }
     if (btn) { btn.disabled = true; btn.textContent = "채점중..."; }
     try {
       const codes = [...new Set(state.pickLog.slice(0, 30).map((p) => p.code))];
@@ -1764,7 +1779,10 @@
   }
   if (document.getElementById("btnClearPickLog")) {
     document.getElementById("btnClearPickLog").addEventListener("click", () => {
-      if (!state.pickLog.length) return;
+      if (!state.pickLog.length) {
+        alert("초기화할 스캐너 기록이 없습니다.");
+        return;
+      }
       if (confirm("스캐너 사후 성적표 기록을 초기화할까요?")) {
         state.pickLog = [];
         lsSave(LS_KEYS.PICK_LOG, []);
@@ -1774,17 +1792,13 @@
   }
   if (document.getElementById("btnCopyCode")) {
     document.getElementById("btnCopyCode").addEventListener("click", () => {
-      if (!state.selected || !state.selected.meta) return;
+      if (!state.selected || !state.selected.meta) {
+        alert("먼저 종목을 선택해 주세요.");
+        return;
+      }
       const code = state.selected.meta.code;
       const name = state.selected.meta.name;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(code).catch(() => {});
-      }
-      if (window.AndroidBridge && window.AndroidBridge.showToast) {
-        window.AndroidBridge.showToast(`${name} (${code}) 종목코드 복사됨! 증권사 앱에 붙여넣기하세요.`);
-      } else {
-        alert(`${name} (${code}) 종목코드가 복사되었습니다.`);
-      }
+      safeCopyText("종목코드", code, `${name} (${code}) 종목코드가 복사되었습니다. 증권사 앱에 붙여넣기하세요.`);
     });
   }
 
@@ -3944,8 +3958,11 @@
       lines.push(`${idx + 1}. [${r.grade}/${r.totalScore}점] ${r.meta.name}(${r.meta.code}) ${r.strategyType} | 현재 ${Math.round(r.meta.closePrice).toLocaleString()}원(${r.meta.changeRate >= 0 ? "+" : ""}${r.meta.changeRate}%) | RS ${r.rsRating} | 손절 ${tp.stopLoss.toLocaleString()}(-${tp.riskPct}%) / 1차 ${tp.target1.toLocaleString()}`);
     });
     const text = lines.join("\n");
-    if (window.AndroidBridge && window.AndroidBridge.shareText) window.AndroidBridge.shareText("LDH투자 스윙 추천", text);
-    else { navigator.clipboard && navigator.clipboard.writeText(text); alert("클립보드에 복사되었습니다."); }
+    if (window.AndroidBridge && typeof window.AndroidBridge.shareText === "function") {
+      window.AndroidBridge.shareText("LDH투자 스윙 추천", text);
+    } else {
+      safeCopyText("LDH투자 스윙 추천", text, "추천 종목 리포트가 클립보드에 복사되었습니다.");
+    }
   });
 
   function applyFilters() {
