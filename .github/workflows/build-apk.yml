@@ -80,8 +80,8 @@ jobs:
                   applicationId "com.ldhinvest.app"
                   minSdk 24
                   targetSdk 34
-                  versionCode 62
-                  versionName "6.2"
+                  versionCode 63
+                  versionName "6.3"
               }
               buildTypes {
                   debug {
@@ -148,12 +148,15 @@ jobs:
           import android.content.Context;
           import android.content.Intent;
           import android.content.pm.PackageManager;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
           import android.graphics.Color;
           import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
           import android.os.VibrationEffect;
           import android.os.Vibrator;
+          import android.provider.MediaStore;
           import android.util.Base64;
           import android.webkit.JavascriptInterface;
           import android.webkit.ValueCallback;
@@ -163,6 +166,7 @@ jobs:
           import android.webkit.WebViewClient;
           import android.widget.Toast;
 
+          import org.json.JSONArray;
           import org.json.JSONObject;
 
           import java.io.ByteArrayOutputStream;
@@ -170,6 +174,8 @@ jobs:
           import java.net.HttpURLConnection;
           import java.net.URL;
           import java.nio.charset.StandardCharsets;
+          import java.util.ArrayList;
+          import java.util.List;
           import java.util.concurrent.ExecutorService;
           import java.util.concurrent.Executors;
 
@@ -178,6 +184,7 @@ jobs:
               private ValueCallback<Uri[]> filePathCallback;
               private static final int FILE_CHOOSER_REQ = 1001;
               private static final int NOTIF_PERM_REQ = 1002;
+              private static final int NATIVE_PICK_REQ = 1003;
               private static final String ALERT_CHANNEL_ID = "ldh_price_alerts";
               private final ExecutorService executor = Executors.newFixedThreadPool(12);
 
@@ -197,7 +204,7 @@ jobs:
                   ws.setAllowContentAccess(true);
                   ws.setCacheMode(WebSettings.LOAD_DEFAULT);
                   ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/6.2");
+                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/6.3");
 
                   webView.setWebViewClient(new WebViewClient());
                   webView.setWebChromeClient(new WebChromeClient() {
@@ -249,6 +256,60 @@ jobs:
                           filePathCallback.onReceiveValue(results);
                           filePathCallback = null;
                       }
+                      return;
+                  }
+                  if (requestCode == NATIVE_PICK_REQ) {
+                      final List<Uri> uris = new ArrayList<>();
+                      if (resultCode == Activity.RESULT_OK && data != null) {
+                          if (data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+                              int cnt = Math.min(data.getClipData().getItemCount(), 8);
+                              for (int i = 0; i < cnt; i++) {
+                                  Uri u = data.getClipData().getItemAt(i).getUri();
+                                  if (u != null) uris.add(u);
+                              }
+                          } else if (data.getData() != null) {
+                              uris.add(data.getData());
+                          }
+                      }
+                      if (uris.isEmpty()) {
+                          runOnUiThread(() -> {
+                              if (webView != null) {
+                                  webView.evaluateJavascript("window.__onNativeImagesPicked && window.__onNativeImagesPicked('[]');", null);
+                              }
+                          });
+                          return;
+                      }
+                      executor.execute(() -> {
+                          JSONArray arr = new JSONArray();
+                          for (Uri uri : uris) {
+                              try {
+                                  InputStream is = getContentResolver().openInputStream(uri);
+                                  if (is == null) continue;
+                                  Bitmap bmp = BitmapFactory.decodeStream(is);
+                                  is.close();
+                                  if (bmp == null) continue;
+                                  int maxW = 1600;
+                                  if (bmp.getWidth() > maxW) {
+                                      int newH = Math.round((float) bmp.getHeight() * maxW / bmp.getWidth());
+                                      bmp = Bitmap.createScaledBitmap(bmp, maxW, newH, true);
+                                  }
+                                  ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                                  bmp.compress(Bitmap.CompressFormat.JPEG, 88, bos);
+                                  String b64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
+                                  arr.put("data:image/jpeg;base64," + b64);
+                                  bmp.recycle();
+                              } catch (Exception ignored) {}
+                          }
+                          final String jsJson = JSONObject.quote(arr.toString());
+                          runOnUiThread(() -> {
+                              if (webView != null) {
+                                  webView.evaluateJavascript(
+                                      "window.__onNativeImagesPicked && window.__onNativeImagesPicked(" + jsJson + ");",
+                                      null
+                                  );
+                              }
+                          });
+                      });
                       return;
                   }
                   super.onActivityResult(requestCode, resultCode, data);
@@ -367,12 +428,34 @@ jobs:
 
                   @JavascriptInterface
                   public String getAppVersion() {
-                      return "6.2";
+                      return "6.3";
                   }
 
                   @JavascriptInterface
                   public int getAppVersionCode() {
-                      return 62;
+                      return 63;
+                  }
+
+                  @JavascriptInterface
+                  public void pickBalanceImages() {
+                      runOnUiThread(() -> {
+                          try {
+                              Intent pickIntent = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                              pickIntent.setType("image/*");
+                              pickIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                              startActivityForResult(Intent.createChooser(pickIntent, "잔고 이미지 선택"), NATIVE_PICK_REQ);
+                          } catch (Exception e1) {
+                              try {
+                                  Intent docIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                                  docIntent.addCategory(Intent.CATEGORY_OPENABLE);
+                                  docIntent.setType("image/*");
+                                  docIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                                  startActivityForResult(Intent.createChooser(docIntent, "잔고 이미지 선택"), NATIVE_PICK_REQ);
+                              } catch (Exception e2) {
+                                  Toast.makeText(MainActivity.this, "사진첩을 열 수 없습니다: " + e2.getMessage(), Toast.LENGTH_SHORT).show();
+                              }
+                          }
+                      });
                   }
 
                   @JavascriptInterface
@@ -516,10 +599,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "LDH투자 Android APK (최신 v6.2)"
+          name: "LDH투자 Android APK (최신 v6.3)"
           body: |
-            ## LDH투자 Private Quant MTS 안드로이드 설치 파일 (APK v6.2)
-            - **잔고 이미지 등록 오류 수정:** 숨겨진 파일 입력 및 다중 이미지 선택(`ClipData`) 버그를 수정하여 단일/다종목 잔고 이미지 업로드가 정상 작동합니다.
+            ## LDH투자 Private Quant MTS 안드로이드 설치 파일 (APK v6.3)
+            - **사진첩 직접 호출(`AndroidBridge.pickBalanceImages`) 적용:** 잔고 이미지 등록 버튼 터치 시 WebView 제약 없이 휴대폰 사진첩(갤러리)을 직접 열어 단일/다종목 이미지를 즉시 불러옵니다.
             - 아래 **`LDH-Invest.apk`** 파일을 받아 덮어쓰기 설치하시면 기존 데이터가 유지됩니다.
           files: LDH-Invest.apk
           prerelease: false

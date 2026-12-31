@@ -1,12 +1,12 @@
 {
-  "version": "6.2",
-  "versionCode": 62,
+  "version": "6.3",
+  "versionCode": 63,
   "apkUrl": "https://github.com/wlgpwlgp26/swingpro-kr/releases/download/latest/LDH-Invest.apk",
   "pageUrl": "https://wlgpwlgp26.github.io/swingpro-kr/download.html",
   "updatedAt": "2026-12-30",
   "notes": [
-    "잔고 이미지 등록 오류 수정 (숨겨진 파일 입력 위치 개선)",
-    "Android 다중 이미지 선택(ClipData) 지원 추가 — 여러 장 동시 업로드 가능",
-    "이미지 선택 직후 진행 상태·오류 안내 메시지 강화"
+    "안드로이드 네이티브 사진첩 직접 호출(pickBalanceImages) 적용",
+    "잔고 이미지 등록 버튼 터치 시 즉시 갤러리 오픈 및 다중 이미지 자동 리사이징",
+    "WebView 파일 선택 제한 완전 우회 및 판독 진행 안내 강화"
   ]
 }

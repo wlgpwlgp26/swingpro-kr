@@ -28,8 +28,8 @@
     SKIP_UPDATE: "jib_skip_update_v1"
   };
 
-  const APP_VERSION = "6.2";
-  const APP_VERSION_CODE = 62;
+  const APP_VERSION = "6.3";
+  const APP_VERSION_CODE = 63;
   const UPDATE_APK_URL = "https://github.com/wlgpwlgp26/swingpro-kr/releases/download/latest/LDH-Invest.apk";
   const UPDATE_PAGE_URL = "https://wlgpwlgp26.github.io/swingpro-kr/download.html";
   const UPDATE_JSON_URL = "https://wlgpwlgp26.github.io/swingpro-kr/version.json";
@@ -2578,25 +2578,7 @@
     const shotInp = document.getElementById("inpRecShot");
     const ocrStatus = document.getElementById("recOcrStatus");
 
-    const openImagePicker = () => {
-      try {
-        const body = document.getElementById("recoveryBody");
-        const tog = document.getElementById("btnToggleRecovery");
-        if (body && body.style.display === "none") {
-          body.style.display = "block";
-          if (tog) tog.textContent = "접기 ▴";
-        }
-        shotInp.value = "";
-        shotInp.click();
-      } catch (err) {
-        alert("이미지 선택창을 열지 못했습니다. (" + err.message + ")");
-      }
-    };
-
-    shotBtn.addEventListener("click", openImagePicker);
-    shotInp.addEventListener("change", async (e) => {
-      const files = e.target.files ? [...e.target.files] : [];
-      if (!files.length) return;
+    const expandRecoveryPanel = () => {
       const body = document.getElementById("recoveryBody");
       const tog = document.getElementById("btnToggleRecovery");
       if (body && body.style.display === "none") {
@@ -2605,6 +2587,15 @@
       }
       const recCard = document.getElementById("recoveryCard");
       if (recCard) recCard.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+
+    const processBalanceImages = async (files) => {
+      if (!files || !files.length) {
+        ocrStatus.style.display = "block";
+        ocrStatus.innerHTML = `<span style="color:var(--text-muted);">선택된 이미지가 없습니다.</span>`;
+        return;
+      }
+      expandRecoveryPanel();
       shotBtn.disabled = true;
       ocrStatus.style.display = "block";
       ocrStatus.innerHTML = `이미지 <b>${files.length}장</b> 선택됨 — 한국어 OCR 판독 모듈을 초기화하는 중입니다...`;
@@ -2697,25 +2688,59 @@
         shotBtn.disabled = false;
         shotInp.value = "";
       }
+    };
+
+    // Android 네이티브 사진첩 직접 콜백
+    window.__onNativeImagesPicked = function (jsonStr) {
+      try {
+        const list = JSON.parse(jsonStr || "[]");
+        if (Array.isArray(list) && list.length) {
+          processBalanceImages(list);
+        } else {
+          ocrStatus.style.display = "block";
+          ocrStatus.innerHTML = `<span style="color:var(--text-muted);">사진 선택이 취소되었습니다.</span>`;
+        }
+      } catch (e) {
+        ocrStatus.style.display = "block";
+        ocrStatus.innerHTML = `<span style="color:var(--krx-up);">이미지 전달 오류: ${e.message}</span>`;
+      }
+    };
+
+    const openImagePicker = () => {
+      expandRecoveryPanel();
+      ocrStatus.style.display = "block";
+      ocrStatus.innerHTML = "사진첩을 여는 중입니다...";
+      if (window.AndroidBridge && typeof window.AndroidBridge.pickBalanceImages === "function") {
+        try {
+          window.AndroidBridge.pickBalanceImages();
+          return;
+        } catch (_) {}
+      }
+      try {
+        shotInp.value = "";
+        shotInp.click();
+      } catch (err) {
+        alert("이미지 선택창을 열지 못했습니다. (" + err.message + ")");
+      }
+    };
+
+    window.__openBalanceImagePicker = openImagePicker;
+    shotBtn.addEventListener("click", openImagePicker);
+    shotInp.addEventListener("change", (e) => {
+      const files = e.target.files ? [...e.target.files] : [];
+      if (files.length) processBalanceImages(files);
     });
   }
 
   if (document.getElementById("btnHoldUploadShot")) {
     document.getElementById("btnHoldUploadShot").addEventListener("click", () => {
-      const body = document.getElementById("recoveryBody");
-      const tog = document.getElementById("btnToggleRecovery");
-      if (body && body.style.display === "none") {
-        body.style.display = "block";
-        if (tog) tog.textContent = "접기 ▴";
+      if (typeof window.__openBalanceImagePicker === "function") {
+        window.__openBalanceImagePicker();
+        return;
       }
       const inp = document.getElementById("inpRecShot");
       if (inp) {
-        try {
-          inp.value = "";
-          inp.click();
-        } catch (err) {
-          alert("이미지 선택창을 열지 못했습니다. (" + err.message + ")");
-        }
+        try { inp.value = ""; inp.click(); } catch (_) {}
       }
     });
   }
