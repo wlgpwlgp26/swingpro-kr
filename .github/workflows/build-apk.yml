@@ -80,8 +80,8 @@ jobs:
                   applicationId "com.ldhinvest.app"
                   minSdk 24
                   targetSdk 34
-                  versionCode 64
-                  versionName "6.4"
+                  versionCode 65
+                  versionName "6.5"
               }
               buildTypes {
                   debug {
@@ -211,7 +211,7 @@ jobs:
                   ws.setAllowContentAccess(true);
                   ws.setCacheMode(WebSettings.LOAD_DEFAULT);
                   ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/6.4");
+                  ws.setUserAgentString(ws.getUserAgentString() + " LDHInvest/6.5");
 
                   webView.setWebViewClient(new WebViewClient());
                   webView.setWebChromeClient(new WebChromeClient() {
@@ -492,12 +492,12 @@ jobs:
 
                   @JavascriptInterface
                   public String getAppVersion() {
-                      return "6.4";
+                      return "6.5";
                   }
 
                   @JavascriptInterface
                   public int getAppVersionCode() {
-                      return 64;
+                      return 65;
                   }
 
                   @JavascriptInterface
@@ -697,12 +697,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "LDH투자 Android APK (최신 v6.4)"
+          name: "LDH투자 Android APK (최신 v6.5)"
           body: |
-            ## LDH투자 Private Quant MTS 안드로이드 설치 파일 (APK v6.4)
-            - **전체 버튼 무반응 해결 (`onJsAlert` / `onJsConfirm` / `onJsPrompt`):** 관심 그룹 추가·삭제, 매매일지/성적표 초기화, 감시가 설정, 안내 팝업이 안드로이드 네이티브 다이얼로그로 정상 동작합니다.
-            - **공유·복사 네이티브 브릿지 추가 (`shareText` / `copyText`):** 데이터 백업, 추천 리포트 공유, 종목코드 복사가 WebView 제약 없이 즉시 동작합니다.
-            - **업데이트 확인 콜백 분리:** `window.__onAppUpdateResult` 전용 콜백으로 분리해 실시간 시세 HTTP 통신과의 간섭을 제거했습니다.
+            ## LDH투자 Private Quant MTS 안드로이드 설치 파일 (APK v6.5)
+            - **종목 상세 차트 스와이프 이동 추가:** 추천 리스트·관심 그룹·보유 종목·매집·쌍바닥 목록에서 종목 진입 후 **`‹ 이전` / `다음 ›` 버튼 또는 상단 카드 좌우 스와이프**로 뒤로가기 없이 연속 차트 스캔이 가능합니다.
             - 아래 **`LDH-Invest.apk`** 파일을 받아 덮어쓰기 설치하시면 기존 데이터가 유지됩니다.
           files: LDH-Invest.apk
           prerelease: false

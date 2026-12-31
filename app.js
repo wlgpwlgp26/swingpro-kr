@@ -28,8 +28,8 @@
     SKIP_UPDATE: "jib_skip_update_v1"
   };
 
-  const APP_VERSION = "6.4";
-  const APP_VERSION_CODE = 64;
+  const APP_VERSION = "6.5";
+  const APP_VERSION_CODE = 65;
   const UPDATE_APK_URL = "https://github.com/wlgpwlgp26/swingpro-kr/releases/download/latest/LDH-Invest.apk";
   const UPDATE_PAGE_URL = "https://wlgpwlgp26.github.io/swingpro-kr/download.html";
   const UPDATE_JSON_URL = "https://wlgpwlgp26.github.io/swingpro-kr/version.json";
@@ -61,6 +61,9 @@
     scanMode: "SWING",
     currentTab: "home",
     prevTab: "home",
+    navList: [],
+    navLabel: "",
+    navBusy: false,
     sectorData: { industries: [], themes: [] },
     leadingSectorMap: new Map(),
     marketRegime: { signal: "YELLOW", label: "선별 대응장", mult: 0.65 },
@@ -1369,7 +1372,10 @@
         });
       });
       hBox.querySelectorAll(".hold-card").forEach((el) => {
-        el.addEventListener("click", () => openStockByCode(el.dataset.hcode));
+        el.addEventListener("click", () => {
+          setNavContext("보유", state.holdings.map((h) => h.code));
+          openStockByCode(el.dataset.hcode);
+        });
       });
     }
 
@@ -1497,7 +1503,12 @@
         });
       });
       wBox.querySelectorAll(".stock-card").forEach((el) => {
-        el.addEventListener("click", () => openStockByCode(el.dataset.wcode));
+        el.addEventListener("click", () => {
+          const wLbl = state.activeWatchFolder === "ALL" ? "관심 전체" : `관심·${state.activeWatchFolder}`;
+          const wCodes = Array.from(wBox.querySelectorAll(".stock-card")).map((c) => c.dataset.wcode).filter(Boolean);
+          setNavContext(wLbl, wCodes);
+          openStockByCode(el.dataset.wcode);
+        });
       });
     }
 
@@ -3307,7 +3318,11 @@
       `;
     }).join("");
     box.querySelectorAll(".whale-item").forEach((el) => {
-      el.addEventListener("click", () => openStockByCode(el.dataset.wcode));
+      el.addEventListener("click", () => {
+        const codes = Array.from(box.querySelectorAll(".whale-item")).map((c) => c.dataset.wcode).filter(Boolean);
+        setNavContext("쌍바닥", codes);
+        openStockByCode(el.dataset.wcode);
+      });
     });
   }
 
@@ -3380,7 +3395,11 @@
     }).join("") + (list.length > 60 ? `<div style="text-align:center; font-size:11px; color:var(--text-muted); padding:6px;">상위 60종목 표시 중 (종목 필터로 추가 검색 가능)</div>` : "");
 
     box.querySelectorAll(".whale-item").forEach((el) => {
-      el.addEventListener("click", () => openStockByCode(el.dataset.wcode));
+      el.addEventListener("click", () => {
+        const codes = Array.from(box.querySelectorAll(".whale-item")).map((c) => c.dataset.wcode).filter(Boolean);
+        setNavContext("매집", codes);
+        openStockByCode(el.dataset.wcode);
+      });
     });
   }
 
@@ -4086,6 +4105,7 @@
         const code = el.dataset.code;
         let item = state.byCode.get(code);
         if (!item) return;
+        setNavContext("추천", state.filtered.map((r) => r.meta && r.meta.code).filter(Boolean));
         if (item.isSnapshot || !item.rows) {
           await openStockByCode(code);
           return;
@@ -4505,12 +4525,62 @@
     `;
   }
 
+  function setNavContext(label, codes) {
+    const uniq = [];
+    const seen = new Set();
+    (codes || []).forEach((c) => {
+      const k = String(c || "").trim();
+      if (k && !seen.has(k)) { seen.add(k); uniq.push(k); }
+    });
+    state.navLabel = label || "목록";
+    state.navList = uniq;
+  }
+
+  function updateDetailNavBar() {
+    const bar = document.getElementById("detailNavBar");
+    const cnt = document.getElementById("dNavCounter");
+    const btnPrev = document.getElementById("btnPrevStock");
+    const btnNext = document.getElementById("btnNextStock");
+    if (!bar || !cnt || !btnPrev || !btnNext) return;
+    const curCode = state.selected && state.selected.meta ? state.selected.meta.code : "";
+    const idx = state.navList.indexOf(curCode);
+    if (!curCode || idx < 0 || state.navList.length <= 1) {
+      bar.style.display = "none";
+      return;
+    }
+    bar.style.display = "flex";
+    cnt.textContent = `${state.navLabel || "목록"} ${idx + 1} / ${state.navList.length} · 좌우 스와이프`;
+    btnPrev.disabled = state.navBusy || idx <= 0;
+    btnNext.disabled = state.navBusy || idx >= state.navList.length - 1;
+  }
+
+  async function navigateDetail(delta) {
+    if (state.navBusy || !state.selected || !state.selected.meta) return;
+    const curCode = state.selected.meta.code;
+    const idx = state.navList.indexOf(curCode);
+    if (idx < 0 || state.navList.length <= 1) return;
+    const targetIdx = idx + delta;
+    if (targetIdx < 0 || targetIdx >= state.navList.length) return;
+    const nextCode = state.navList[targetIdx];
+    const cnt = document.getElementById("dNavCounter");
+    state.navBusy = true;
+    if (cnt) cnt.textContent = `불러오는 중... (${targetIdx + 1} / ${state.navList.length})`;
+    updateDetailNavBar();
+    try {
+      await openStockByCode(nextCode);
+    } finally {
+      state.navBusy = false;
+      updateDetailNavBar();
+    }
+  }
+
   function selectStock(a) {
     state.selected = a;
     document.getElementById("detailEmpty").style.display = "none";
     document.getElementById("detailContent").style.display = "block";
     updateDetailStarBtn();
     updateDetailHoldingUI();
+    updateDetailNavBar();
 
     const m = a.meta;
     const gEl = document.getElementById("dGrade");
@@ -4928,6 +4998,39 @@
   document.getElementById("togRsi").addEventListener("click", () => setOscMode("RSI"));
   document.getElementById("togMacd").addEventListener("click", () => setOscMode("MACD"));
   document.getElementById("togObv").addEventListener("click", () => setOscMode("OBV"));
+
+  if (document.getElementById("btnPrevStock")) {
+    document.getElementById("btnPrevStock").addEventListener("click", () => navigateDetail(-1));
+  }
+  if (document.getElementById("btnNextStock")) {
+    document.getElementById("btnNextStock").addEventListener("click", () => navigateDetail(1));
+  }
+  (function bindDetailSwipe() {
+    const targets = [
+      document.getElementById("detailHeaderCard"),
+      document.querySelector(".detail-subtabs")
+    ].filter(Boolean);
+    targets.forEach((el) => {
+      let sx = 0, sy = 0, st = 0;
+      el.addEventListener("touchstart", (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        if (e.target && e.target.closest("button, a, input, select")) return;
+        sx = e.touches[0].clientX;
+        sy = e.touches[0].clientY;
+        st = Date.now();
+      }, { passive: true });
+      el.addEventListener("touchend", (e) => {
+        if (!st || !e.changedTouches || e.changedTouches.length !== 1) return;
+        const dx = e.changedTouches[0].clientX - sx;
+        const dy = e.changedTouches[0].clientY - sy;
+        const dt = Date.now() - st;
+        st = 0;
+        if (dt > 600 || Math.abs(dx) < 55 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+        if (dx < 0) navigateDetail(1);
+        else navigateDetail(-1);
+      }, { passive: true });
+    });
+  })();
 
   window.addEventListener("resize", () => { if (state.currentTab === "detail") chart.draw(); });
 
